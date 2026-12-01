@@ -214,3 +214,71 @@ class OptPlanExporter
         write(cOutputPath, cJSON)
         return true
     }
+
+    /*
+    * Function: exportTransportCSV
+    * Description: Writes optimal logistics shipping routes to CSV.
+    * Columns: From_Source,To_Destination,Quantity,Unit_Cost,Route_Cost
+    * Inputs: aSolution (Map), cOutputPath (String)
+    */
+    func exportTransportCSV(aSolution, cOutputPath) {
+        aRoutes = aSolution[:routes]
+        nRouteCount = len(aRoutes)
+
+        cOut = "From_Source,To_Destination,Quantity,Unit_Cost,Route_Cost" + nl
+
+        for nR = 1 to nRouteCount {
+            r = aRoutes[nR]
+            cLine = "" + r[:from] + "," + r[:to] + "," + r[:qty] + "," + r[:unit_cost] + "," + r[:route_cost] + nl
+            cOut += cLine
+        }
+
+        write(cOutputPath, cOut)
+        return true
+    }
+
+    /*
+    * Function: exportTransportJSON
+    * Description: Writes optimal transportation network plan to structured JSON.
+    * Inputs: aSolution (Map), cOutputPath (String)
+    */
+    func exportTransportJSON(aSolution, cOutputPath) {
+        cQ = char(34)
+        aRoutes = aSolution[:routes]
+        nRouteCount = len(aRoutes)
+
+        cJSON = "{" + nl
+        cJSON += '  ' + cQ + 'engine' + cQ + ': ' + cQ + 'MadarOpt 0.1.0-alpha' + cQ + ',' + nl
+        cJSON += '  ' + cQ + 'module' + cQ + ': ' + cQ + 'TransportationNetwork' + cQ + ',' + nl
+        cJSON += '  ' + cQ + 'summary' + cQ + ': {' + nl
+        cJSON += '    ' + cQ + 'total_cost' + cQ + ': ' + aSolution[:total_cost] + ',' + nl
+        cJSON += '    ' + cQ + 'total_supply' + cQ + ': ' + aSolution[:total_supply] + ',' + nl
+        cJSON += '    ' + cQ + 'total_demand' + cQ + ': ' + aSolution[:total_demand] + ',' + nl
+        cJSON += '    ' + cQ + 'total_shipped' + cQ + ': ' + aSolution[:total_shipped] + ',' + nl
+        cJSON += '    ' + cQ + 'active_routes' + cQ + ': ' + nRouteCount + ',' + nl
+        cJSON += '    ' + cQ + 'latency_ms' + cQ + ': ' + aSolution[:latency_ms] + nl
+        cJSON += '  },' + nl
+        cJSON += '  ' + cQ + 'routes' + cQ + ': [' + nl
+
+        for nR = 1 to nRouteCount {
+            r = aRoutes[nR]
+            cJSON += '    {' + nl
+            cJSON += '      ' + cQ + 'from' + cQ + ': ' + cQ + r[:from] + cQ + ',' + nl
+            cJSON += '      ' + cQ + 'to' + cQ + ': ' + cQ + r[:to] + cQ + ',' + nl
+            cJSON += '      ' + cQ + 'qty' + cQ + ': ' + r[:qty] + ',' + nl
+            cJSON += '      ' + cQ + 'unit_cost' + cQ + ': ' + r[:unit_cost] + ',' + nl
+            cJSON += '      ' + cQ + 'route_cost' + cQ + ': ' + r[:route_cost] + nl
+
+            if nR < nRouteCount {
+                cJSON += '    },' + nl
+            else
+                cJSON += '    }' + nl
+            }
+        }
+
+        cJSON += '  ]' + nl
+        cJSON += '}' + nl
+
+        write(cOutputPath, cJSON)
+        return true
+    }

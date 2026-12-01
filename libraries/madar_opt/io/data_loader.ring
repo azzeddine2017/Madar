@@ -5,6 +5,7 @@
 */
 
 load "stdlibcore.ring"
+load "jsonlib.ring"
 
 class OptDataLoader
 
@@ -125,4 +126,78 @@ class OptDataLoader
         }
 
         return aPieces
+    }
+
+    /*
+    * Function: loadTransportJSON
+    * Description: Reads JSON file defining a Supply Chain Transportation Network
+    * (sources, destinations, cost_matrix, optional capacity_matrix).
+    * Inputs: cFilePath (String)
+    * Outputs: Map [:sources, :destinations, :cost_matrix, :capacity_matrix, :project]
+    */
+    func loadTransportJSON(cFilePath) {
+        if !fexists(cFilePath) {
+            ? f"[MadarOpt Error] Transport network file not found: {cFilePath}"
+            return []
+        }
+
+        cContent = read(cFilePath)
+        aJSON = JSON2List(cContent)
+
+        cProject = "Supply Chain Network"
+        aSources = []
+        aDestinations = []
+        aCostMatrix = []
+        aCapMatrix = []
+
+        for item in aJSON {
+            if isList(item) and len(item) = 2 {
+                cKey = lower(item[1])
+                if cKey = "project" {
+                    cProject = item[2]
+                elseif cKey = "sources"
+                    for sItem in item[2] {
+                        cID = ""
+                        nSup = 0.0
+                        for kv in sItem {
+                            if isList(kv) and len(kv) = 2 {
+                                cK = lower(kv[1])
+                                if cK = "id" { cID = kv[2] }
+                                if cK = "supply" { nSup = 0.0 + kv[2] }
+                            }
+                        }
+                        if len(cID) > 0 {
+                            aSources + [:id = cID, :supply = nSup]
+                        }
+                    }
+                elseif cKey = "destinations"
+                    for dItem in item[2] {
+                        cID = ""
+                        nDem = 0.0
+                        for kv in dItem {
+                            if isList(kv) and len(kv) = 2 {
+                                cK = lower(kv[1])
+                                if cK = "id" { cID = kv[2] }
+                                if cK = "demand" { nDem = 0.0 + kv[2] }
+                            }
+                        }
+                        if len(cID) > 0 {
+                            aDestinations + [:id = cID, :demand = nDem]
+                        }
+                    }
+                elseif cKey = "cost_matrix"
+                    aCostMatrix = item[2]
+                elseif cKey = "capacity_matrix"
+                    aCapMatrix = item[2]
+                }
+            }
+        }
+
+        return [
+            :project         = cProject,
+            :sources         = aSources,
+            :destinations    = aDestinations,
+            :cost_matrix     = aCostMatrix,
+            :capacity_matrix = aCapMatrix
+        ]
     }

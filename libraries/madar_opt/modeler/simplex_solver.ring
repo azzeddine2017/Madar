@@ -184,6 +184,19 @@ class OptSimplexSolver
                     :message         = "Constraints are mutually contradictory (Infeasible)"
                 ]
             }
+
+            # Drive any remaining degenerate (0-valued) artificial variables out of the basis
+            for nI = 1 to nM {
+                if aBasis[nI] >= nArtStart and aBasis[nI] <= nArtEnd {
+                    for nJ = 1 to nNonArtCols {
+                        if fabs(aTableau[nI][nJ]) > nEpsilon {
+                            pivot(aTableau, nM + 1, nRHSCol, nI, nJ)
+                            aBasis[nI] = nJ
+                            exit
+                        }
+                    }
+                }
+            }
         }
 
         # -------------------------------------------------------------

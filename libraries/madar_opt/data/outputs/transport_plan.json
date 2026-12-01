@@ -1,0 +1,56 @@
+{
+  "engine": "MadarOpt 0.1.0-alpha",
+  "module": "TransportationNetwork",
+  "summary": {
+    "total_cost": 2850,
+    "total_supply": 1200,
+    "total_demand": 1200,
+    "total_shipped": 1200,
+    "active_routes": 6,
+    "latency_ms": 12.70
+  },
+  "routes": [
+    {
+      "from": "WH_NORTH",
+      "to": "DC_WEST",
+      "qty": 300,
+      "unit_cost": 1,
+      "route_cost": 300
+    },
+    {
+      "from": "WH_CENTRAL",
+      "to": "DC_EAST",
+      "qty": 250,
+      "unit_cost": 2,
+      "route_cost": 500
+    },
+    {
+      "from": "WH_CENTRAL",
+      "to": "DC_PORT",
+      "qty": 150,
+      "unit_cost": 5,
+      "route_cost": 750
+    },
+    {
+      "from": "WH_SOUTH",
+      "to": "DC_WEST",
+      "qty": 50,
+      "unit_cost": 3,
+      "route_cost": 150
+    },
+    {
+      "from": "WH_SOUTH",
+      "to": "DC_PORT",
+      "qty": 250,
+      "unit_cost": 3,
+      "route_cost": 750
+    },
+    {
+      "from": "WH_SOUTH",
+      "to": "DC_INLAND",
+      "qty": 200,
+      "unit_cost": 2,
+      "route_cost": 400
+    }
+  ]
+}

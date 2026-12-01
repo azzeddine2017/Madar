@@ -129,3 +129,8 @@ It unifies three decoupled pillars:
 - **Modules:** `cutting_stock_2d.ring` (`toPatternMILP()`), `heuristic_2d_solver.ring` (BSSF guillotine with 90° rotation), `plan_exporter.ring`, `cli.ring` (`--2d` workflow).
 - **Optimization Insight:** Integer objective ceiling pruning rule `ceil(nNodeObj - 0.0001) >= nBestObj` reduced Branch-and-Bound exploration from 500 nodes (25s) to 5 nodes (**11.49 ms**).
 - **Verification (`tests/test_cutting_2d.ring`):** **4/4 Passed** (Total `MadarOpt` suite: **15/15 Passed**).
+
+### 7. Supply Chain & Transportation Logistics Network (`TransportationNetwork`)
+- **Modules:** `problems/transportation.ring` (`toLPModel()`, `solve()`), `io/data_loader.ring` (`loadTransportJSON()`), `io/plan_exporter.ring` (`exportTransportCSV()`, `exportTransportJSON()`), `cli.ring` (`--transport` / `-t` and `--network <file>`).
+- **Simplex Degenerate Artificial Basis Fix:** Added Phase 1 post-optimality cleanup in `OptSimplexSolver` to pivot any remaining 0-valued (degenerate) artificial variables out of the basis before Phase 2, preventing Phase 2 pivots from re-activating artificial variables on equality/greater-than constraints.
+- **Verification (`tests/test_transport.ring`):** **4/4 Passed** (Balanced 3x4 optimal cost \$2850, capacitated unbalanced network \$490, JSON I/O round-trip, and infeasible supply guard). Total `MadarOpt` suite: **19/19 Passed**.

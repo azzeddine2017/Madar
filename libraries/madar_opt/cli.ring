@@ -24,6 +24,8 @@ func main() {
     cOutJSON       = "data/outputs/cutting_plan.json"
     bSimulateMode  = false
     b2DMode        = false
+    bTransportMode = false
+    cNetworkPath   = "data/inputs/sample_transport.json"
     nSheetW        = 2440.0
     nSheetH        = 1220.0
     bRotate        = true
@@ -40,6 +42,10 @@ func main() {
             bSimulateMode = true
         elseif cArg = "--2d"
             b2DMode = true
+        elseif cArg = "--transport" or cArg = "-t"
+            bTransportMode = true
+        elseif cArg = "--network" and nI < nArgCount
+            cNetworkPath = aArgs[nI + 1]
         elseif cArg = "--sheet_w" and nI < nArgCount
             nSheetW = 0.0 + aArgs[nI + 1]
         elseif cArg = "--sheet_h" and nI < nArgCount
@@ -76,6 +82,14 @@ func main() {
             cOutJSON = "data/outputs/layout_2d.json"
         }
         run2DOptimization(cOrdersPath, nSheetW, nSheetH, nKerf, bRotate, cOutCSV, cOutJSON)
+    elseif bTransportMode
+        if cOutCSV = "data/outputs/cutting_plan.csv" {
+            cOutCSV = "data/outputs/transport_plan.csv"
+        }
+        if cOutJSON = "data/outputs/cutting_plan.json" {
+            cOutJSON = "data/outputs/transport_plan.json"
+        }
+        runTransportOptimization(cNetworkPath, cOutCSV, cOutJSON)
     else
         runSingleOptimization(cOrdersPath, nStock, nKerf, cMethod, cOutCSV, cOutJSON)
     }
@@ -264,6 +278,56 @@ func runSingleOptimization(cOrdersPath, nStock, nKerf, cMethod, cOutCSV, cOutJSO
     ? "===================================================================="
 }
 
+func runTransportOptimization(cNetworkPath, cOutCSV, cOutJSON) {
+    ? "===================================================================="
+    ? "  MadarOpt: Supply Chain & Transportation Logistics Optimizer"
+    ? "  Generalized OptModel + Two-Phase Simplex Engine (v0.1.0-alpha)"
+    ? "===================================================================="
+
+    oLoader = new OptDataLoader
+    aNet = oLoader.loadTransportJSON(cNetworkPath)
+    if len(aNet) = 0 or len(aNet[:sources]) = 0 or len(aNet[:destinations]) = 0 {
+        ? f"[MadarOpt Error] Invalid or empty transport network: {cNetworkPath}"
+        bye 1
+    }
+
+    oProblem = new TransportationNetwork(aNet[:sources], aNet[:destinations], aNet[:cost_matrix])
+    if len(aNet[:capacity_matrix]) > 0 {
+        oProblem.setRouteCapacities(aNet[:capacity_matrix])
+    }
+
+    aSol = oProblem.solve(false)
+    if aSol[:status] != OPT_OPTIMAL {
+        ? f"[MadarOpt Error] Transportation optimization failed: {aSol[:message]}"
+        bye 1
+    }
+
+    oExporter = new OptPlanExporter
+    oExporter.exportTransportCSV(aSol, cOutCSV)
+    oExporter.exportTransportJSON(aSol, cOutJSON)
+
+    ? f"  [Project]          {aNet[:project]}"
+    ? f"  [Network Topology] {aSol[:sources_count]} Sources -> {aSol[:destinations_count]} Destinations"
+    ? f"  [Total Capacity]   Supply: {aSol[:total_supply]} units | Demand: {aSol[:total_demand]} units"
+    ? "--------------------------------------------------------------------"
+    ? "  From Source      To Destination    Quantity    Unit Cost   Route Cost"
+    ? "--------------------------------------------------------------------"
+    for r in aSol[:routes] {
+        ? f"  {padRight(r[:from], 16)} {padRight(r[:to], 17)} {padRight(''+r[:qty], 11)} ${padRight(''+r[:unit_cost], 10)} ${r[:route_cost]}"
+    }
+    ? "--------------------------------------------------------------------"
+    ? "[Optimization Results]"
+    ? f"  -> Optimal Total Logistics Cost: ${aSol[:total_cost]}"
+    ? f"  -> Total Units Shipped:          {aSol[:total_shipped]} units"
+    ? f"  -> Active Shipping Routes:       {len(aSol[:routes])} routes"
+    ? f"  -> Solver Latency:               {aSol[:latency_us]} us ({aSol[:latency_ms]} ms)"
+    ? "--------------------------------------------------------------------"
+    ? "[Logistics Artifacts Generated]"
+    ? f"  [OK] Dispatch Schedule (CSV): {cOutCSV}"
+    ? f"  [OK] Logistics Plan   (JSON): {cOutJSON}"
+    ? "===================================================================="
+}
+
 func padRight(cStr, nWidth) {
     cRes = "" + cStr
     while len(cRes) < nWidth {
@@ -280,7 +344,9 @@ func printHelp() {
     ? "  --scenarios <file> Path to scenarios JSON (default: data/inputs/scenarios.json)"
     ? "  --orders <file>    Path to input orders CSV (default: data/inputs/sample_orders.csv)"
     ? "  --stock <mm>       Length of standard raw stock bar for 1D (default: 6000.0)"
-    ? "  --2d               Run 2D rectangular cutting & nesting mode"
+    ? "  --2d               Run 2D rectangular cutting & nesting mode
+  --transport, -t    Run Supply Chain & Transportation network optimization
+  --network <file>   Path to transport network JSON (default: data/inputs/sample_transport.json)"
     ? "  --sheet_w <mm>     Width of 2D raw stock sheet (default: 2440.0)"
     ? "  --sheet_h <mm>     Height of 2D raw stock sheet (default: 1220.0)"
     ? "  --no_rotate        Disallow 90-degree piece rotation in 2D nesting"

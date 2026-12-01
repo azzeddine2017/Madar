@@ -1,0 +1,20 @@
+{
+  "project": "National Distribution & Logistics Network",
+  "sources": [
+    { "id": "WH_NORTH",   "supply": 300 },
+    { "id": "WH_CENTRAL", "supply": 400 },
+    { "id": "WH_SOUTH",   "supply": 500 }
+  ],
+  "destinations": [
+    { "id": "DC_EAST",   "demand": 250 },
+    { "id": "DC_WEST",   "demand": 350 },
+    { "id": "DC_PORT",   "demand": 400 },
+    { "id": "DC_INLAND", "demand": 200 }
+  ],
+  "cost_matrix": [
+    [3.0, 1.0, 7.0, 4.0],
+    [2.0, 6.0, 5.0, 9.0],
+    [8.0, 3.0, 3.0, 2.0]
+  ]
+}
+

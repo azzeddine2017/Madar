@@ -9,6 +9,7 @@ load "core/tensor_kernel.ring"
 load "core/scenario_engine.ring"
 load "problems/cutting_stock_1d.ring"
 load "problems/cutting_stock_2d.ring"
+load "problems/transportation.ring"
 load "solvers/heuristic_solver.ring"
 load "solvers/heuristic_2d_solver.ring"
 load "solvers/genetic_solver.ring"
@@ -56,5 +57,16 @@ func madaropt_solve_cutting_stock_2d(nSheetW, nSheetH, aPieces, nKerf, bRotate) 
     oProblem = new CuttingStock2D(nSheetW, nSheetH, aPieces, nKerf, bRotate)
     oSolver = new Heuristic2DCuttingSolver
     return oSolver.solve(oProblem)
+}
+
+/*
+* Function: madaropt_solve_transportation
+* Description: Solves a multi-source, multi-destination supply chain transportation problem.
+* Inputs: aSources, aDestinations, aCostMatrix
+* Outputs: Structured Logistics Solution Map
+*/
+func madaropt_solve_transportation(aSources, aDestinations, aCostMatrix) {
+    oNet = new TransportationNetwork(aSources, aDestinations, aCostMatrix)
+    return oNet.solve(false)
 }
 
