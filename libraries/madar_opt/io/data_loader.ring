@@ -201,3 +201,76 @@ class OptDataLoader
             :capacity_matrix = aCapMatrix
         ]
     }
+
+    /*
+    * Function: loadScheduleJSON
+    * Description: Reads JSON file defining a Production Scheduling work order.
+    * Inputs: cFilePath (String)
+    * Outputs: Map [:project, :horizon_slots, :capacity_per_slot, :jobs]
+    */
+    func loadScheduleJSON(cFilePath) {
+        if !fexists(cFilePath) {
+            ? f"[MadarOpt Error] Schedule file not found: {cFilePath}"
+            return []
+        }
+
+        cContent = read(cFilePath)
+        aJSON = JSON2List(cContent)
+
+        cProject = "Production Schedule"
+        nHorizon = 10
+        nCapacity = 1
+        aJobs = []
+
+        for item in aJSON {
+            if isList(item) and len(item) = 2 {
+                cKey = lower(item[1])
+                if cKey = "project" {
+                    cProject = item[2]
+                elseif cKey = "horizon_slots"
+                    nHorizon = 0 + item[2]
+                elseif cKey = "capacity_per_slot"
+                    nCapacity = 0 + item[2]
+                elseif cKey = "jobs"
+                    for jItem in item[2] {
+                        cID = ""
+                        nDur = 1
+                        nPri = 1.0
+                        nReq = 1.0
+                        nDead = 0
+                        aDeps = []
+
+                        for kv in jItem {
+                            if isList(kv) and len(kv) = 2 {
+                                cK = lower(kv[1])
+                                if cK = "id" { cID = kv[2] }
+                                if cK = "duration" { nDur = 0 + kv[2] }
+                                if cK = "priority" { nPri = 0.0 + kv[2] }
+                                if cK = "resource_req" { nReq = 0.0 + kv[2] }
+                                if cK = "deadline" { nDead = 0 + kv[2] }
+                                if cK = "depends_on" and isList(kv[2]) { aDeps = kv[2] }
+                            }
+                        }
+
+                        if len(cID) > 0 {
+                            aJobs + [
+                                :id           = cID,
+                                :duration     = nDur,
+                                :priority     = nPri,
+                                :resource_req = nReq,
+                                :deadline     = nDead,
+                                :depends_on   = aDeps
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+
+        return [
+            :project           = cProject,
+            :horizon_slots     = nHorizon,
+            :capacity_per_slot = nCapacity,
+            :jobs              = aJobs
+        ]
+    }

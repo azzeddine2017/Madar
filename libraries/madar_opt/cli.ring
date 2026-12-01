@@ -25,7 +25,9 @@ func main() {
     bSimulateMode  = false
     b2DMode        = false
     bTransportMode = false
+    bScheduleMode  = false
     cNetworkPath   = "data/inputs/sample_transport.json"
+    cJobsPath      = "data/inputs/sample_schedule.json"
     nSheetW        = 2440.0
     nSheetH        = 1220.0
     bRotate        = true
@@ -46,6 +48,10 @@ func main() {
             bTransportMode = true
         elseif cArg = "--network" and nI < nArgCount
             cNetworkPath = aArgs[nI + 1]
+        elseif cArg = "--schedule"
+            bScheduleMode = true
+        elseif cArg = "--jobs" and nI < nArgCount
+            cJobsPath = aArgs[nI + 1]
         elseif cArg = "--sheet_w" and nI < nArgCount
             nSheetW = 0.0 + aArgs[nI + 1]
         elseif cArg = "--sheet_h" and nI < nArgCount
@@ -90,6 +96,14 @@ func main() {
             cOutJSON = "data/outputs/transport_plan.json"
         }
         runTransportOptimization(cNetworkPath, cOutCSV, cOutJSON)
+    elseif bScheduleMode
+        if cOutCSV = "data/outputs/cutting_plan.csv" {
+            cOutCSV = "data/outputs/schedule_plan.csv"
+        }
+        if cOutJSON = "data/outputs/cutting_plan.json" {
+            cOutJSON = "data/outputs/schedule_plan.json"
+        }
+        runScheduleOptimization(cJobsPath, cOutCSV, cOutJSON)
     else
         runSingleOptimization(cOrdersPath, nStock, nKerf, cMethod, cOutCSV, cOutJSON)
     }
@@ -328,6 +342,51 @@ func runTransportOptimization(cNetworkPath, cOutCSV, cOutJSON) {
     ? "===================================================================="
 }
 
+func runScheduleOptimization(cJobsPath, cOutCSV, cOutJSON) {
+    ? "===================================================================="
+    ? "  MadarOpt: Production & Workforce Scheduling Engine (MILP)"
+    ? "  Time-Indexed Binary Branch-and-Bound Solver (v0.1.0-alpha)"
+    ? "===================================================================="
+
+    oLoader = new OptDataLoader
+    aData = oLoader.loadScheduleJSON(cJobsPath)
+    if len(aData) = 0 or len(aData[:jobs]) = 0 {
+        ? f"[MadarOpt Error] Invalid or empty schedule work order: {cJobsPath}"
+        bye 1
+    }
+
+    oSched = new ProductionScheduler(aData[:jobs], aData[:horizon_slots], aData[:capacity_per_slot])
+    aSol = oSched.solve()
+    if aSol[:status] != OPT_OPTIMAL {
+        ? f"[MadarOpt Error] Scheduling optimization failed: {aSol[:message]}"
+        bye 1
+    }
+
+    oExporter = new OptPlanExporter
+    oExporter.exportScheduleCSV(aSol, cOutCSV)
+    oExporter.exportScheduleJSON(aSol, cOutJSON)
+
+    ? f"  [Project]          {aData[:project]}"
+    ? f"  [Shift Horizon]    {aSol[:horizon_slots]} slots | Capacity: {aSol[:capacity]} machines/slot"
+    ? "--------------------------------------------------------------------"
+    ? "  Job ID           Start   End   Duration   Resources   Priority"
+    ? "--------------------------------------------------------------------"
+    for s in aSol[:schedule] {
+        ? f"  {padRight(s[:id], 16)} {padRight(''+s[:start_slot], 7)} {padRight(''+s[:end_slot], 5)} {padRight(''+s[:duration], 10)} {padRight(''+s[:resource_req], 11)} {s[:priority]}"
+    }
+    ? "--------------------------------------------------------------------"
+    ? "[Optimization Results]"
+    ? f"  -> Optimal Makespan:        {aSol[:makespan]} / {aSol[:horizon_slots]} slots"
+    ? f"  -> Weighted Completion Cost:{aSol[:weighted_cost]}"
+    ? f"  -> Resource Utilization:    {aSol[:utilization_pct]}%"
+    ? f"  -> Solver Latency:          {aSol[:latency_us]} us ({aSol[:latency_ms]} ms)"
+    ? "--------------------------------------------------------------------"
+    ? "[Schedule Artifacts Generated]"
+    ? f"  [OK] Gantt Schedule (CSV): {cOutCSV}"
+    ? f"  [OK] Schedule Plan (JSON): {cOutJSON}"
+    ? "===================================================================="
+}
+
 func padRight(cStr, nWidth) {
     cRes = "" + cStr
     while len(cRes) < nWidth {
@@ -346,7 +405,9 @@ func printHelp() {
     ? "  --stock <mm>       Length of standard raw stock bar for 1D (default: 6000.0)"
     ? "  --2d               Run 2D rectangular cutting & nesting mode
   --transport, -t    Run Supply Chain & Transportation network optimization
-  --network <file>   Path to transport network JSON (default: data/inputs/sample_transport.json)"
+  --network <file>   Path to transport network JSON (default: data/inputs/sample_transport.json)
+  --schedule         Run Production & Workforce Scheduling MILP mode
+  --jobs <file>      Path to schedule jobs JSON (default: data/inputs/sample_schedule.json)"
     ? "  --sheet_w <mm>     Width of 2D raw stock sheet (default: 2440.0)"
     ? "  --sheet_h <mm>     Height of 2D raw stock sheet (default: 1220.0)"
     ? "  --no_rotate        Disallow 90-degree piece rotation in 2D nesting"

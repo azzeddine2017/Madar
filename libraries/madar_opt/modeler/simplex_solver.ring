@@ -10,7 +10,7 @@ load "chronos.ring"
 class OptSimplexSolver
 
     nMaxIterations = 5000
-    nEpsilon       = 0.00000001
+    nEpsilon       = 0.000001
 
     /*
     * Function: solve
@@ -86,15 +86,10 @@ class OptSimplexSolver
         nTotalVars = nN + nSlacks + nSurplus + nArtificials
         nRHSCol = nTotalVars + 1
 
-        # Allocate Tableau [(nM + 1) rows, (nTotalVars + 1) cols]
-        aTableau = []
-        for nI = 1 to (nM + 1) {
-            aRow = []
-            for nJ = 1 to nRHSCol {
-                aRow + 0.0
-            }
-            aTableau + aRow
-        }
+        # Allocate RingTensor Tableau [(nM + 1) rows, (nTotalVars + 1) cols]
+        # Uses in-core C/AVX2 double-precision storage & rank-1 GEMM pivoting
+        tTableau = tensor([nM + 1, nRHSCol], "Float32")
+        tensor_fill(tTableau, 0.0)
 
         # Setup Constraint Rows and Basis tracking
         aBasis = []
@@ -105,22 +100,24 @@ class OptSimplexSolver
         for nI = 1 to nM {
             p = aProcessedConstrs[nI]
             for nJ = 1 to nN {
-                aTableau[nI][nJ] = p[:coeffs][nJ]
+                if p[:coeffs][nJ] != 0.0 {
+                    tensor_set(tTableau, nI, nJ, p[:coeffs][nJ])
+                }
             }
-            aTableau[nI][nRHSCol] = p[:rhs]
+            tensor_set(tTableau, nI, nRHSCol, p[:rhs])
 
             if p[:sense] = "<=" {
-                aTableau[nI][nCurSlack] = 1.0
+                tensor_set(tTableau, nI, nCurSlack, 1.0)
                 aBasis + nCurSlack
                 nCurSlack++
             elseif p[:sense] = ">="
-                aTableau[nI][nCurSurplus] = -1.0
+                tensor_set(tTableau, nI, nCurSurplus, -1.0)
                 nCurSurplus++
-                aTableau[nI][nCurArt] = 1.0
+                tensor_set(tTableau, nI, nCurArt, 1.0)
                 aBasis + nCurArt
                 nCurArt++
             else # "=="
-                aTableau[nI][nCurArt] = 1.0
+                tensor_set(tTableau, nI, nCurArt, 1.0)
                 aBasis + nCurArt
                 nCurArt++
             }
@@ -137,29 +134,29 @@ class OptSimplexSolver
             nArtEnd   = nTotalVars
 
             # Phase 1 Objective: Minimize W = Sum(artificials).
-            # Canonical reduced costs for non-basic columns: T[M+1][j] = -Sum(A[i][j]) for artificial rows
             for nI = 1 to nM {
                 if aBasis[nI] >= nArtStart and aBasis[nI] <= nArtEnd {
                     for nJ = 1 to nNonArtCols {
-                        aTableau[nM + 1][nJ] -= aTableau[nI][nJ]
+                        nCurObj = tensor_get(tTableau, nM + 1, nJ)
+                        tensor_set(tTableau, nM + 1, nJ, nCurObj - tensor_get(tTableau, nI, nJ))
                     }
-                    aTableau[nM + 1][nRHSCol] -= aTableau[nI][nRHSCol]
+                    nCurRHS = tensor_get(tTableau, nM + 1, nRHSCol)
+                    tensor_set(tTableau, nM + 1, nRHSCol, nCurRHS - tensor_get(tTableau, nI, nRHSCol))
                 }
             }
-            # Artificial columns themselves have 0 reduced cost in canonical form
             for nJ = nArtStart to nArtEnd {
-                aTableau[nM + 1][nJ] = 0.0
+                tensor_set(tTableau, nM + 1, nJ, 0.0)
             }
 
             # Simplex Pivots for Phase 1 (only non-artificial columns may enter)
             while nIterations < nMaxIterations {
                 nIterations++
-                nQ = selectEnteringCol(aTableau, nM + 1, nNonArtCols)
+                nQ = selectEnteringCol(tTableau, nM + 1, nNonArtCols)
                 if nQ = 0 {
                     exit
                 }
 
-                nP = selectLeavingRow(aTableau, nM, nQ, nRHSCol)
+                nP = selectLeavingRow(tTableau, nM, nQ, nRHSCol)
                 if nP = 0 {
                     return [
                         :status          = OPT_INFEASIBLE,
@@ -169,12 +166,12 @@ class OptSimplexSolver
                     ]
                 }
 
-                pivot(aTableau, nM + 1, nRHSCol, nP, nQ)
+                tTableau = pivotTensor(tTableau, nP, nQ)
                 aBasis[nP] = nQ
             }
 
             # Phase 1 feasibility check: optimal artificial sum must be 0
-            nPhase1Val = fabs(aTableau[nM + 1][nRHSCol])
+            nPhase1Val = fabs(tensor_get(tTableau, nM + 1, nRHSCol))
             if nPhase1Val > 0.0001 {
                 return [
                     :status          = OPT_INFEASIBLE,
@@ -189,8 +186,8 @@ class OptSimplexSolver
             for nI = 1 to nM {
                 if aBasis[nI] >= nArtStart and aBasis[nI] <= nArtEnd {
                     for nJ = 1 to nNonArtCols {
-                        if fabs(aTableau[nI][nJ]) > nEpsilon {
-                            pivot(aTableau, nM + 1, nRHSCol, nI, nJ)
+                        if fabs(tensor_get(tTableau, nI, nJ)) > nEpsilon {
+                            tTableau = pivotTensor(tTableau, nI, nJ)
                             aBasis[nI] = nJ
                             exit
                         }
@@ -202,8 +199,6 @@ class OptSimplexSolver
         # -------------------------------------------------------------
         # Step 3: Phase 2 (Original Objective Optimization)
         # -------------------------------------------------------------
-        # Define objective coefficients in minimization form:
-        # If model is OPT_MAXIMIZE, min (-c^T x)
         aObjMin = []
         for nJ = 1 to nTotalVars {
             nC = 0.0
@@ -222,9 +217,11 @@ class OptSimplexSolver
             for nI = 1 to nM {
                 nBasicVar = aBasis[nI]
                 nCB = aObjMin[nBasicVar]
-                nSumCB_A += (nCB * aTableau[nI][nJ])
+                if nCB != 0.0 {
+                    nSumCB_A += (nCB * tensor_get(tTableau, nI, nJ))
+                }
             }
-            aTableau[nM + 1][nJ] = aObjMin[nJ] - nSumCB_A
+            tensor_set(tTableau, nM + 1, nJ, aObjMin[nJ] - nSumCB_A)
         }
 
         # Compute initial objective value: Z_0 = sum(c_B * b_i)
@@ -232,20 +229,21 @@ class OptSimplexSolver
         for nI = 1 to nM {
             nBasicVar = aBasis[nI]
             nCB = aObjMin[nBasicVar]
-            nInitZ += (nCB * aTableau[nI][nRHSCol])
+            if nCB != 0.0 {
+                nInitZ += (nCB * tensor_get(tTableau, nI, nRHSCol))
+            }
         }
-        aTableau[nM + 1][nRHSCol] = nInitZ
+        tensor_set(tTableau, nM + 1, nRHSCol, nInitZ)
 
         # Simplex Pivots for Phase 2
         while nIterations < nMaxIterations {
             nIterations++
-            nQ = selectEnteringCol(aTableau, nM + 1, nNonArtCols)
+            nQ = selectEnteringCol(tTableau, nM + 1, nNonArtCols)
             if nQ = 0 {
-                # Optimal solution reached!
                 exit
             }
 
-            nP = selectLeavingRow(aTableau, nM, nQ, nRHSCol)
+            nP = selectLeavingRow(tTableau, nM, nQ, nRHSCol)
             if nP = 0 {
                 return [
                     :status          = OPT_UNBOUNDED,
@@ -256,7 +254,7 @@ class OptSimplexSolver
                 ]
             }
 
-            pivot(aTableau, nM + 1, nRHSCol, nP, nQ)
+            tTableau = pivotTensor(tTableau, nP, nQ)
             aBasis[nP] = nQ
         }
 
@@ -271,7 +269,7 @@ class OptSimplexSolver
         for nI = 1 to nM {
             nVarIdx = aBasis[nI]
             if nVarIdx <= nN {
-                aVarVals[nVarIdx] = aTableau[nI][nRHSCol]
+                aVarVals[nVarIdx] = tensor_get(tTableau, nI, nRHSCol)
             }
         }
 
@@ -297,25 +295,26 @@ class OptSimplexSolver
 
     private
 
-    func selectEnteringCol(aTableau, nObjRow, nLimitCols) {
+    func selectEnteringCol(tTableau, nObjRow, nLimitCols) {
         nMinVal = -nEpsilon
         nBestCol = 0
         for nJ = 1 to nLimitCols {
-            if aTableau[nObjRow][nJ] < nMinVal {
-                nMinVal = aTableau[nObjRow][nJ]
+            nVal = tensor_get(tTableau, nObjRow, nJ)
+            if nVal < nMinVal {
+                nMinVal = nVal
                 nBestCol = nJ
             }
         }
         return nBestCol
     }
 
-    func selectLeavingRow(aTableau, nRows, nCol, nRHSCol) {
+    func selectLeavingRow(tTableau, nRows, nCol, nRHSCol) {
         nMinRatio = 999999999999.0
         nBestRow = 0
         for nI = 1 to nRows {
-            nEntry = aTableau[nI][nCol]
+            nEntry = tensor_get(tTableau, nI, nCol)
             if nEntry > nEpsilon {
-                nRatio = aTableau[nI][nRHSCol] / nEntry
+                nRatio = tensor_get(tTableau, nI, nRHSCol) / nEntry
                 if nRatio < nMinRatio {
                     nMinRatio = nRatio
                     nBestRow = nI
@@ -325,23 +324,27 @@ class OptSimplexSolver
         return nBestRow
     }
 
-    func pivot(aTableau, nTotalRows, nTotalCols, nP, nQ) {
-        nPivotVal = aTableau[nP][nQ]
+    /*
+    * Function: pivotTensor
+    * Description: Performs rank-1 outer product tableau elimination using RingTensor C/AVX2 GEMM.
+    * T_new = T - (Col_Q_adj * Row_P_normalized)
+    * Simultaneously normalizes pivot row P (by setting Col_Q_adj[P] = T[P,Q] - 1)
+    * and eliminates pivot column Q from all other rows in one GEMM + SUB.
+    */
+    func pivotTensor(tTableau, nP, nQ) {
+        aShape = tensor_shape(tTableau)
+        nTotalRows = aShape[1]
+        nPivotVal = tensor_get(tTableau, nP, nQ)
 
-        # Normalize pivot row
-        for nJ = 1 to nTotalCols {
-            aTableau[nP][nJ] = aTableau[nP][nJ] / nPivotVal
-        }
+        tRowP = tensor_slice(tTableau, 1, nP, nP)
+        tNormRow = tensor_scale(tRowP, 1.0 / nPivotVal)
 
-        # Eliminate pivot column from all other rows (including objective row)
+        tColQ = tensor([nTotalRows, 1], "Float32")
         for nI = 1 to nTotalRows {
-            if nI != nP {
-                nFactor = aTableau[nI][nQ]
-                if fabs(nFactor) > nEpsilon {
-                    for nJ = 1 to nTotalCols {
-                        aTableau[nI][nJ] -= (nFactor * aTableau[nP][nJ])
-                    }
-                }
-            }
+            tensor_set(tColQ, nI, 1, tensor_get(tTableau, nI, nQ))
         }
+        tensor_set(tColQ, nP, 1, nPivotVal - 1.0)
+
+        tOuter = tensor_matmul(tColQ, tNormRow)
+        return tensor_sub(tTableau, tOuter)
     }

@@ -134,3 +134,12 @@ It unifies three decoupled pillars:
 - **Modules:** `problems/transportation.ring` (`toLPModel()`, `solve()`), `io/data_loader.ring` (`loadTransportJSON()`), `io/plan_exporter.ring` (`exportTransportCSV()`, `exportTransportJSON()`), `cli.ring` (`--transport` / `-t` and `--network <file>`).
 - **Simplex Degenerate Artificial Basis Fix:** Added Phase 1 post-optimality cleanup in `OptSimplexSolver` to pivot any remaining 0-valued (degenerate) artificial variables out of the basis before Phase 2, preventing Phase 2 pivots from re-activating artificial variables on equality/greater-than constraints.
 - **Verification (`tests/test_transport.ring`):** **4/4 Passed** (Balanced 3x4 optimal cost \$2850, capacitated unbalanced network \$490, JSON I/O round-trip, and infeasible supply guard). Total `MadarOpt` suite: **19/19 Passed**.
+
+### 8. Tensorized Simplex Acceleration (`RingTensor`) & Production Scheduling (`ProductionScheduler`)
+- **Vectorized Simplex Pivoting (`modeler/simplex_solver.ring`):**
+  - Replaced nested Ring list row-elimination in `OptSimplexSolver` with in-core `RingTensor` storage (`tTableau`) and rank-1 GEMM outer-product pivoting (`pivotTensor`: `tensor_slice` + `tensor_scale` + `tensor_matmul` + `tensor_sub`), updating the entire tableau in C/AVX2 SIMD.
+  - Added exact objective recomputation in `OptBranchBoundSolver` after integer variable rounding to prevent Float32 drift.
+- **Production & Workforce Scheduling MILP (`problems/scheduling.ring`):**
+  - Time-indexed binary MILP (`x_{j,t} in {0, 1}`) minimizing weighted completion time subject to single-assignment, per-slot machine/workforce capacity, deadlines, and job precedence (`depends_on`) constraints.
+  - Integrated JSON ingestion (`loadScheduleJSON()`), Gantt CSV/JSON export (`exportScheduleCSV()`, `exportScheduleJSON()`), and CLI `--schedule` / `--jobs` workflow.
+- **Verification (`tests/test_schedule.ring`):** **4/4 Passed** (Smith's rule optimality, multi-machine parallelization + precedence, JSON I/O round-trip with 7/8 makespan in 15.44 ms, and deadline infeasibility guard). Total `MadarOpt` suite: **23/23 Passed**.

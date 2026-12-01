@@ -1,0 +1,54 @@
+{
+  "project": "CNC Workshop Daily Shift Scheduling",
+  "horizon_slots": 8,
+  "capacity_per_slot": 2,
+  "jobs": [
+    {
+      "id": "CUT_BASE",
+      "duration": 2,
+      "priority": 10,
+      "resource_req": 1,
+      "deadline": 6,
+      "depends_on": []
+    },
+    {
+      "id": "CUT_FRAME",
+      "duration": 3,
+      "priority": 8,
+      "resource_req": 1,
+      "deadline": 8,
+      "depends_on": []
+    },
+    {
+      "id": "WELD_ASSY",
+      "duration": 2,
+      "priority": 12,
+      "resource_req": 1,
+      "deadline": 8,
+      "depends_on": [
+        "CUT_BASE"
+      ]
+    },
+    {
+      "id": "PAINT_COAT",
+      "duration": 2,
+      "priority": 6,
+      "resource_req": 1,
+      "deadline": 8,
+      "depends_on": [
+        "WELD_ASSY"
+      ]
+    },
+    {
+      "id": "QC_INSPECT",
+      "duration": 1,
+      "priority": 9,
+      "resource_req": 1,
+      "deadline": 8,
+      "depends_on": [
+        "CUT_FRAME",
+        "PAINT_COAT"
+      ]
+    }
+  ]
+}

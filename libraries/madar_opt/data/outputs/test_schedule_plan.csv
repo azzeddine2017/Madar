@@ -1,0 +1,6 @@
+Job_ID,Start_Slot,End_Slot,Duration,Resource_Req,Priority
+CUT_BASE,1,2,2,1,10
+CUT_FRAME,1,3,3,1,8
+WELD_ASSY,3,4,2,1,12
+PAINT_COAT,5,6,2,1,6
+QC_INSPECT,7,7,1,1,9

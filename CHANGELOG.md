@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - CuttingStock1D: 1D Linear Cutting Stock & Bin Packing formulation with saw blade kerf compensation and theoretical lower-bound estimation.
     - CuttingStock2D: 2D Rectangular Sheet Nesting & Guillotine Cutting with rotational freedom and algebraic model translation (`toPatternMILP()`).
     - TransportationNetwork: Multi-source, multi-destination supply chain & capacitated logistics optimization compiled to `OptModel`.
+    - ProductionScheduler: Time-indexed binary MILP for job-shop, machine capacity, deadline, and precedence scheduling.
   - **Generalized Mathematical Modeler & Algebraic Optimization (libraries/madar_opt/modeler/):**
     - `OptModel`, `OptVariable`, `OptConstraint`: Algebraic modeling engine compiling linear models into high-performance `RingTensor` matrices.
     - `OptSimplexSolver`: Canonical Two-Phase Simplex LP algorithm with artificial variables and RHS extraction.
@@ -30,7 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - `OptScenarioEngine`: Evaluates multi-supplier procurement and physical scenarios in under 20 ms.
     - `OptDecisionReporter`: Exports side-by-side executive cost briefs and scenario matrices.
   - **Automated Regression Suite (libraries/madar_opt/tests/):**
-    - `test_opt.ring` (7/7 passed), `test_modeler.ring` (4/4 passed), `test_cutting_2d.ring` (4/4 passed), `test_transport.ring` (4/4 passed). Total 19/19 tests passing.
+    - `test_opt.ring` (7/7 passed), `test_modeler.ring` (4/4 passed), `test_cutting_2d.ring` (4/4 passed), `test_transport.ring` (4/4 passed), `test_schedule.ring` (4/4 passed). Total 23/23 tests passing.
 
 ## [0.4.3-alpha] - 2026-11-10
 

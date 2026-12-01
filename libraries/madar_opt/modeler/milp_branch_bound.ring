@@ -136,11 +136,15 @@ class OptBranchBoundSolver
             ]
         }
 
-        # Round final integer variables to clean integers
+        # Round final integer variables to clean integers & recompute exact objective
+        nBestObj = 0.0
         for nJ = 1 to len(oModel.aVariables) {
             v = oModel.aVariables[nJ]
             if v.nType = OPT_INTEGER or v.nType = OPT_BINARY {
                 aBestVars[nJ] = floor(aBestVars[nJ] + 0.5)
+            }
+            if nJ <= len(oModel.aObjectiveCoeffs) {
+                nBestObj += (oModel.aObjectiveCoeffs[nJ] * aBestVars[nJ])
             }
         }
 

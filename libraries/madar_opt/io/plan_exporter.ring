@@ -282,3 +282,68 @@ class OptPlanExporter
         write(cOutputPath, cJSON)
         return true
     }
+
+    /*
+    * Function: exportScheduleCSV
+    * Description: Writes optimal Gantt production schedule to CSV.
+    * Columns: Job_ID,Start_Slot,End_Slot,Duration,Resource_Req,Priority
+    */
+    func exportScheduleCSV(aSolution, cOutputPath) {
+        aSched = aSolution[:schedule]
+        nCount = len(aSched)
+
+        cOut = "Job_ID,Start_Slot,End_Slot,Duration,Resource_Req,Priority" + nl
+        for nI = 1 to nCount {
+            s = aSched[nI]
+            cOut += "" + s[:id] + "," + s[:start_slot] + "," + s[:end_slot] + "," + s[:duration] + "," + s[:resource_req] + "," + s[:priority] + nl
+        }
+
+        write(cOutputPath, cOut)
+        return true
+    }
+
+    /*
+    * Function: exportScheduleJSON
+    * Description: Writes optimal production schedule to structured JSON.
+    */
+    func exportScheduleJSON(aSolution, cOutputPath) {
+        cQ = char(34)
+        aSched = aSolution[:schedule]
+        nCount = len(aSched)
+
+        cJSON = "{" + nl
+        cJSON += '  ' + cQ + 'engine' + cQ + ': ' + cQ + 'MadarOpt 0.1.0-alpha' + cQ + ',' + nl
+        cJSON += '  ' + cQ + 'module' + cQ + ': ' + cQ + 'ProductionScheduler' + cQ + ',' + nl
+        cJSON += '  ' + cQ + 'summary' + cQ + ': {' + nl
+        cJSON += '    ' + cQ + 'weighted_cost' + cQ + ': ' + aSolution[:weighted_cost] + ',' + nl
+        cJSON += '    ' + cQ + 'makespan' + cQ + ': ' + aSolution[:makespan] + ',' + nl
+        cJSON += '    ' + cQ + 'horizon_slots' + cQ + ': ' + aSolution[:horizon_slots] + ',' + nl
+        cJSON += '    ' + cQ + 'capacity_per_slot' + cQ + ': ' + aSolution[:capacity] + ',' + nl
+        cJSON += '    ' + cQ + 'utilization_pct' + cQ + ': ' + aSolution[:utilization_pct] + ',' + nl
+        cJSON += '    ' + cQ + 'latency_ms' + cQ + ': ' + aSolution[:latency_ms] + nl
+        cJSON += '  },' + nl
+        cJSON += '  ' + cQ + 'schedule' + cQ + ': [' + nl
+
+        for nI = 1 to nCount {
+            s = aSched[nI]
+            cJSON += '    {' + nl
+            cJSON += '      ' + cQ + 'job_id' + cQ + ': ' + cQ + s[:id] + cQ + ',' + nl
+            cJSON += '      ' + cQ + 'start_slot' + cQ + ': ' + s[:start_slot] + ',' + nl
+            cJSON += '      ' + cQ + 'end_slot' + cQ + ': ' + s[:end_slot] + ',' + nl
+            cJSON += '      ' + cQ + 'duration' + cQ + ': ' + s[:duration] + ',' + nl
+            cJSON += '      ' + cQ + 'resource_req' + cQ + ': ' + s[:resource_req] + ',' + nl
+            cJSON += '      ' + cQ + 'priority' + cQ + ': ' + s[:priority] + nl
+
+            if nI < nCount {
+                cJSON += '    },' + nl
+            else
+                cJSON += '    }' + nl
+            }
+        }
+
+        cJSON += '  ]' + nl
+        cJSON += '}' + nl
+
+        write(cOutputPath, cJSON)
+        return true
+    }

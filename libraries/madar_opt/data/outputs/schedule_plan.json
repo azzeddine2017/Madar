@@ -1,0 +1,54 @@
+{
+  "engine": "MadarOpt 0.1.0-alpha",
+  "module": "ProductionScheduler",
+  "summary": {
+    "weighted_cost": 191,
+    "makespan": 7,
+    "horizon_slots": 8,
+    "capacity_per_slot": 2,
+    "utilization_pct": 71.43,
+    "latency_ms": 15.44
+  },
+  "schedule": [
+    {
+      "job_id": "CUT_BASE",
+      "start_slot": 1,
+      "end_slot": 2,
+      "duration": 2,
+      "resource_req": 1,
+      "priority": 10
+    },
+    {
+      "job_id": "CUT_FRAME",
+      "start_slot": 1,
+      "end_slot": 3,
+      "duration": 3,
+      "resource_req": 1,
+      "priority": 8
+    },
+    {
+      "job_id": "WELD_ASSY",
+      "start_slot": 3,
+      "end_slot": 4,
+      "duration": 2,
+      "resource_req": 1,
+      "priority": 12
+    },
+    {
+      "job_id": "PAINT_COAT",
+      "start_slot": 5,
+      "end_slot": 6,
+      "duration": 2,
+      "resource_req": 1,
+      "priority": 6
+    },
+    {
+      "job_id": "QC_INSPECT",
+      "start_slot": 7,
+      "end_slot": 7,
+      "duration": 1,
+      "resource_req": 1,
+      "priority": 9
+    }
+  ]
+}

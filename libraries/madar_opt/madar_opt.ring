@@ -10,6 +10,7 @@ load "core/scenario_engine.ring"
 load "problems/cutting_stock_1d.ring"
 load "problems/cutting_stock_2d.ring"
 load "problems/transportation.ring"
+load "problems/scheduling.ring"
 load "solvers/heuristic_solver.ring"
 load "solvers/heuristic_2d_solver.ring"
 load "solvers/genetic_solver.ring"
@@ -68,5 +69,14 @@ func madaropt_solve_cutting_stock_2d(nSheetW, nSheetH, aPieces, nKerf, bRotate) 
 func madaropt_solve_transportation(aSources, aDestinations, aCostMatrix) {
     oNet = new TransportationNetwork(aSources, aDestinations, aCostMatrix)
     return oNet.solve(false)
+}
+
+/*
+* Function: madaropt_solve_scheduling
+* Description: Solves a production & workforce scheduling MILP problem.
+*/
+func madaropt_solve_scheduling(aJobs, nHorizon, nCapacity) {
+    oSched = new ProductionScheduler(aJobs, nHorizon, nCapacity)
+    return oSched.solve()
 }
 
