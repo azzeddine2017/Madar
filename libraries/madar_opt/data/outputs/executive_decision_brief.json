@@ -21,7 +21,7 @@
       "waste_percentage": 4.95,
       "total_cost_usd": 1530,
       "cost_delta_usd": 0,
-      "latency_ms": 5.34
+      "latency_ms": 3.58
     },
     {
       "id": "SCN_LONG_6500",
@@ -34,7 +34,7 @@
       "waste_percentage": 9.60,
       "total_cost_usd": 1683,
       "cost_delta_usd": 153,
-      "latency_ms": 3.33
+      "latency_ms": 3.20
     },
     {
       "id": "SCN_SHORT_5500",
@@ -47,7 +47,7 @@
       "waste_percentage": 7.22,
       "total_cost_usd": 1501,
       "cost_delta_usd": -29,
-      "latency_ms": 3.81
+      "latency_ms": 3.91
     },
     {
       "id": "SCN_ROUGH_KERF_6000",
@@ -60,7 +60,7 @@
       "waste_percentage": 4.95,
       "total_cost_usd": 1530,
       "cost_delta_usd": 0,
-      "latency_ms": 3.88
+      "latency_ms": 3.42
     }
   ]
 }

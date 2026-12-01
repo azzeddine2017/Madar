@@ -7,7 +7,7 @@
     "horizon_slots": 8,
     "capacity_per_slot": 2,
     "utilization_pct": 71.43,
-    "latency_ms": 15.44
+    "latency_ms": 13.86
   },
   "schedule": [
     {

@@ -7,7 +7,7 @@
     "total_demand": 1200,
     "total_shipped": 1200,
     "active_routes": 6,
-    "latency_ms": 12.70
+    "latency_ms": 2.69
   },
   "routes": [
     {

@@ -32,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - `OptDecisionReporter`: Exports side-by-side executive cost briefs and scenario matrices.
   - **Automated Regression Suite (libraries/madar_opt/tests/):**
     - `test_opt.ring` (7/7 passed), `test_modeler.ring` (4/4 passed), `test_cutting_2d.ring` (4/4 passed), `test_transport.ring` (4/4 passed), `test_schedule.ring` (4/4 passed). Total 23/23 tests passing.
+  - **MadarOpt Studio Native Desktop Workbench (`libraries/madar_opt/ui/madar_opt_studio.ring`):**
+    - Lightweight native GUI built on `RingLibUI 1.0.8` featuring a 2D Nesting vector visualizer (`uiArea`), Production MILP Gantt chart, Supply Chain Logistics runner, and What-If Scenario Simulator.
 
 ## [0.4.3-alpha] - 2026-11-10
 

@@ -143,3 +143,11 @@ It unifies three decoupled pillars:
   - Time-indexed binary MILP (`x_{j,t} in {0, 1}`) minimizing weighted completion time subject to single-assignment, per-slot machine/workforce capacity, deadlines, and job precedence (`depends_on`) constraints.
   - Integrated JSON ingestion (`loadScheduleJSON()`), Gantt CSV/JSON export (`exportScheduleCSV()`, `exportScheduleJSON()`), and CLI `--schedule` / `--jobs` workflow.
 - **Verification (`tests/test_schedule.ring`):** **4/4 Passed** (Smith's rule optimality, multi-machine parallelization + precedence, JSON I/O round-trip with 7/8 makespan in 15.44 ms, and deadline infeasibility guard). Total `MadarOpt` suite: **23/23 Passed**.
+
+### 9. MadarOpt Studio - Native Desktop GUI (`RingLibUI`)
+- **Module:** `libraries/madar_opt/ui/madar_opt_studio.ring` (zero Node.js, native Windows GUI via `RingLibUI 1.0.8`).
+- **4 Interactive Tabs:**
+  1. `2D Nesting Visualizer`: `uiArea` vector canvas rendering sheet bounds, color-coded nested rectangles, dimensions, rotation flags (`[R]`), and multi-sheet pagination.
+  2. `Production Gantt (MILP)`: `uiArea` vector Gantt chart showing job timelines across discrete slots alongside tabular breakdown.
+  3. `Supply Chain & Logistics`: Network JSON browser, Tensor-Simplex solver trigger, and dispatch/utilization report.
+  4. `1D Cutting & What-If`: Multi-scenario comparative evaluation (`BFD`, `FFD`, `GA`) with automated CSV/JSON export.
