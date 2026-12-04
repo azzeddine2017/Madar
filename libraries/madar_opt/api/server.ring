@@ -34,6 +34,7 @@ func main() {
 
     oServer = new Server
 
+    oServer.route(:Get,  "/",                        :handleDashboard)
     oServer.route(:Get,  "/api/health",              :handleHealth)
     oServer.route(:Post, "/api/optimize/cutting-1d", :handleCutting1D)
     oServer.route(:Post, "/api/optimize/cutting-2d", :handleCutting2D)
@@ -46,6 +47,7 @@ func main() {
     ? f"  Version: {madaropt_version()} | Engine: RingTensor + Two-Phase Simplex"
     ? f"  Listening on: http://0.0.0.0:{nPort}"
     ? "  Endpoints:"
+    ? "    GET  /                          (Interactive Web Dashboard)"
     ? "    GET  /api/health"
     ? "    POST /api/optimize/cutting-1d"
     ? "    POST /api/optimize/cutting-2d"
@@ -55,6 +57,23 @@ func main() {
     ? "===================================================================="
 
     oServer.listen("0.0.0.0", nPort)
+}
+
+# -------------------------------------------------------------------
+# Endpoint: GET / (Zero-Node Interactive Web Dashboard)
+# -------------------------------------------------------------------
+func handleDashboard() {
+    cDashPath = "api/dashboard.html"
+    if !fexists(cDashPath) and fexists("../api/dashboard.html") {
+        cDashPath = "../api/dashboard.html"
+    }
+    if fexists(cDashPath) {
+        cHTML = read(cDashPath)
+        oServer.response().setStatus(200)
+        oServer.setContent(cHTML, "text/html; charset=utf-8")
+    else
+        sendError("Dashboard HTML not found", 404)
+    }
 }
 
 # -------------------------------------------------------------------

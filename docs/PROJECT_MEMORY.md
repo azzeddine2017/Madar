@@ -161,3 +161,8 @@ It unifies three decoupled pillars:
   - `POST /api/optimize/transport`
   - `POST /api/optimize/schedule`
   - `POST /api/optimize/model` (Generalized LP/MILP JSON solver)
+- **Zero-Node Web Dashboard (`libraries/madar_opt/api/dashboard.html`):**
+  - Served at `GET /` with pure HTML/CSS/SVG (zero Node.js), rendering live interactive SVG 2D Nesting sheets, SVG Production Gantt charts, Supply Chain dispatch tables, and Generalized LP/MILP solver output.
+- **AI-to-Opt Decision Bridge (`libraries/madar_opt/ai/opt_ai_bridge.ring`):**
+  - Registers `opt_cutting_1d`, `opt_cutting_2d`, `opt_transport`, and `opt_schedule` as native Function-Calling tools on `madar_ai`'s `AIAgent`.
+  - **Verification (`tests/test_ai_bridge.ring`):** **4/4 Passed** (Total `MadarOpt` suite: **27/27 Passed** + **6/6 API Endpoints** + **Dashboard HTTP 200**).

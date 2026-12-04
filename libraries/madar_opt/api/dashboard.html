@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MadarOpt DIOS - Enterprise Decision Intelligence Dashboard</title>
+<style>
+  :root {
+    --bg: #0f172a; --card: #1e293b; --border: #334155;
+    --text: #f1f5f9; --muted: #94a3b8; --accent: #10b981; --blue: #3b82f6;
+  }
+  * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, sans-serif; }
+  body { margin: 0; background: var(--bg); color: var(--text); }
+  header {
+    background: #020617; border-bottom: 1px solid var(--border);
+    padding: 14px 24px; display: flex; justify-content: space-between; align-items: center;
+  }
+  header h1 { margin: 0; font-size: 18px; letter-spacing: 0.4px; }
+  .badge { background: #064e3b; color: #34d399; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .tabs { display: flex; gap: 8px; padding: 14px 24px 0; border-bottom: 1px solid var(--border); background: #0b1120; }
+  .tab-btn {
+    background: transparent; color: var(--muted); border: none; padding: 10px 16px;
+    cursor: pointer; font-size: 14px; font-weight: 600; border-bottom: 2px solid transparent;
+  }
+  .tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); }
+  main { padding: 20px 24px; max-width: 1280px; margin: auto; }
+  .panel { display: none; }
+  .panel.active { display: grid; grid-template-columns: 380px 1fr; gap: 20px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; margin-top: 10px; }
+  input, textarea, select {
+    width: 100%; background: #0f172a; color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 8px 10px; font-size: 13px;
+  }
+  textarea { font-family: Consolas, monospace; min-height: 150px; resize: vertical; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  button.primary {
+    margin-top: 14px; width: 100%; background: var(--accent); color: #022c22;
+    border: none; padding: 10px; border-radius: 6px; font-weight: 700; cursor: pointer; font-size: 14px;
+  }
+  button.primary:hover { filter: brightness(1.08); }
+  .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 14px; }
+  .kpi { background: #0f172a; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+  .kpi .lbl { font-size: 11px; color: var(--muted); text-transform: uppercase; }
+  .kpi .val { font-size: 20px; font-weight: 700; color: var(--accent); margin-top: 2px; }
+  svg { width: 100%; background: #0b1120; border: 1px solid var(--border); border-radius: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 10px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-size: 12px; }
+  .sheet-nav { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
+  .sheet-nav button { background: var(--border); color: var(--text); border: none; padding: 5px 12px; border-radius: 5px; cursor: pointer; }
+</style>
+</head>
+<body>
+<header>
+  <h1>MadarOpt DIOS &mdash; Enterprise Decision Intelligence Workbench</h1>
+  <span class="badge" id="healthBadge">Connecting...</span>
+</header>
+
+<div class="tabs">
+  <button class="tab-btn active" onclick="showTab('2d', this)">2D Nesting (SVG)</button>
+  <button class="tab-btn" onclick="showTab('gantt', this)">Production Gantt (MILP)</button>
+  <button class="tab-btn" onclick="showTab('transport', this)">Supply Chain &amp; Logistics</button>
+  <button class="tab-btn" onclick="showTab('model', this)">Generalized LP/MILP</button>
+</div>
+
+<main>
+  <!-- TAB 1: 2D NESTING -->
+  <section id="tab-2d" class="panel active">
+    <div class="card">
+      <div class="row">
+        <div><label>Sheet Width (mm)</label><input id="w2d" type="number" value="2440"></div>
+        <div><label>Sheet Height (mm)</label><input id="h2d" type="number" value="1220"></div>
+      </div>
+      <div class="row">
+        <div><label>Blade Kerf (mm)</label><input id="k2d" type="number" value="4"></div>
+        <div><label>Allow 90&deg; Rotate</label><select id="r2d"><option value="true">Yes</option><option value="false">No</option></select></div>
+      </div>
+      <label>Pieces JSON</label>
+      <textarea id="p2d">[
+  {"id":"PANEL_SIDE","w":1200,"h":600,"qty":4},
+  {"id":"PANEL_TOP","w":800,"h":500,"qty":4},
+  {"id":"DOOR_FRONT","w":900,"h":400,"qty":3},
+  {"id":"SHELF_INT","w":600,"h":350,"qty":6}
+]</textarea>
+      <button class="primary" onclick="run2D()">Optimize 2D Nesting</button>
+    </div>
+    <div class="card">
+      <div class="kpis">
+        <div class="kpi"><div class="lbl">Sheets Used</div><div class="val" id="k2dSheets">-</div></div>
+        <div class="kpi"><div class="lbl">Scrap Waste</div><div class="val" id="k2dWaste">-</div></div>
+        <div class="kpi"><div class="lbl">Latency</div><div class="val" id="k2dTime">-</div></div>
+      </div>
+      <div class="sheet-nav">
+        <button onclick="prevSheet()">&lt; Prev</button>
+        <span id="sheetLbl">Sheet 1 / 1</span>
+        <button onclick="nextSheet()">Next &gt;</button>
+      </div>
+      <svg id="svg2d" viewBox="0 0 800 420" height="380"></svg>
+    </div>
+  </section>
+
+  <!-- TAB 2: PRODUCTION GANTT -->
+  <section id="tab-gantt" class="panel">
+    <div class="card">
+      <div class="row">
+        <div><label>Horizon Slots</label><input id="gHor" type="number" value="8"></div>
+        <div><label>Capacity / Slot</label><input id="gCap" type="number" value="2"></div>
+      </div>
+      <label>Jobs JSON (MILP)</label>
+      <textarea id="gJobs">[
+  {"id":"CUT_BASE","duration":2,"priority":10,"deadline":6,"depends_on":[]},
+  {"id":"CUT_FRAME","duration":3,"priority":8,"deadline":8,"depends_on":[]},
+  {"id":"WELD_ASSY","duration":2,"priority":12,"deadline":8,"depends_on":["CUT_BASE"]},
+  {"id":"PAINT_COAT","duration":2,"priority":6,"deadline":8,"depends_on":["WELD_ASSY"]},
+  {"id":"QC_INSPECT","duration":1,"priority":9,"deadline":8,"depends_on":["CUT_FRAME","PAINT_COAT"]}
+]</textarea>
+      <button class="primary" onclick="runGantt()">Optimize Schedule (MILP)</button>
+    </div>
+    <div class="card">
+      <div class="kpis">
+        <div class="kpi"><div class="lbl">Makespan</div><div class="val" id="kgMake">-</div></div>
+        <div class="kpi"><div class="lbl">Utilization</div><div class="val" id="kgUtil">-</div></div>
+        <div class="kpi"><div class="lbl">Latency</div><div class="val" id="kgTime">-</div></div>
+      </div>
+      <svg id="svgGantt" viewBox="0 0 800 320" height="320"></svg>
+    </div>
+  </section>
+
+  <!-- TAB 3: TRANSPORT -->
+  <section id="tab-transport" class="panel">
+    <div class="card">
+      <label>Transportation Network JSON</label>
+      <textarea id="tJson" style="min-height:280px">{
+  "sources": [{"id":"WH_NORTH","supply":300},{"id":"WH_CENTRAL","supply":400},{"id":"WH_SOUTH","supply":500}],
+  "destinations": [{"id":"DC_EAST","demand":250},{"id":"DC_WEST","demand":350},{"id":"DC_PORT","demand":400},{"id":"DC_INLAND","demand":200}],
+  "cost_matrix": [[3,1,7,4],[2,6,5,9],[8,3,3,2]]
+}</textarea>
+      <button class="primary" onclick="runTransport()">Optimize Logistics (Tensor Simplex)</button>
+    </div>
+    <div class="card">
+      <div class="kpis">
+        <div class="kpi"><div class="lbl">Optimal Cost</div><div class="val" id="ktCost">-</div></div>
+        <div class="kpi"><div class="lbl">Total Shipped</div><div class="val" id="ktShip">-</div></div>
+        <div class="kpi"><div class="lbl">Latency</div><div class="val" id="ktTime">-</div></div>
+      </div>
+      <table id="tTable"><thead><tr><th>From</th><th>To</th><th>Quantity</th><th>Unit Cost</th><th>Route Cost</th></tr></thead><tbody></tbody></table>
+    </div>
+  </section>
+
+  <!-- TAB 4: GENERALIZED LP/MILP -->
+  <section id="tab-model" class="panel">
+    <div class="card">
+      <label>Algebraic OptModel JSON</label>
+      <textarea id="mJson" style="min-height:280px">{
+  "name": "Dantzig_Product_Mix",
+  "sense": "MAXIMIZE",
+  "variables": [
+    {"name":"x1","type":"CONTINUOUS","lb":0,"ub":100},
+    {"name":"x2","type":"CONTINUOUS","lb":0,"ub":100}
+  ],
+  "objective": [3, 5],
+  "constraints": [
+    {"coeffs":[1,0],"sense":"<=","rhs":4},
+    {"coeffs":[0,2],"sense":"<=","rhs":12},
+    {"coeffs":[3,2],"sense":"<=","rhs":18}
+  ]
+}</textarea>
+      <button class="primary" onclick="runModel()">Solve Generalized Model</button>
+    </div>
+    <div class="card">
+      <div class="kpis">
+        <div class="kpi"><div class="lbl">Status</div><div class="val" id="kmStat">-</div></div>
+        <div class="kpi"><div class="lbl">Objective Z*</div><div class="val" id="kmObj">-</div></div>
+        <div class="kpi"><div class="lbl">Latency</div><div class="val" id="kmTime">-</div></div>
+      </div>
+      <pre id="kmOut" style="background:#0b1120;padding:12px;border-radius:8px;border:1px solid var(--border);overflow:auto;"></pre>
+    </div>
+  </section>
+</main>
+
+<script>
+const PALETTE = ['#3b82f6','#10b981','#f59e0b','#8b5cf6','#ef4444','#06b6d4','#ec4899','#84cc16'];
+let sol2D = null, curSheet = 0;
+
+function showTab(id, btn) {
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('tab-' + id).classList.add('active');
+  btn.classList.add('active');
+}
+
+async function postJSON(url, body) {
+  const res = await fetch(url, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+  return await res.json();
+}
+
+async function run2D() {
+  const w = +document.getElementById('w2d').value, h = +document.getElementById('h2d').value;
+  const payload = {
+    sheet_width: w, sheet_height: h, kerf: +document.getElementById('k2d').value,
+    allow_rotation: document.getElementById('r2d').value === 'true',
+    pieces: JSON.parse(document.getElementById('p2d').value)
+  };
+  sol2D = await postJSON('/api/optimize/cutting-2d', payload);
+  curSheet = 0;
+  document.getElementById('k2dSheets').textContent = `${sol2D.sheets_used} (Min ${sol2D.theoretical_min})`;
+  document.getElementById('k2dWaste').textContent = `${Number(sol2D.waste_percentage).toFixed(2)}%`;
+  document.getElementById('k2dTime').textContent = `${Number(sol2D.latency_ms).toFixed(2)} ms`;
+  render2DSheet(w, h);
+}
+
+function render2DSheet(sw, sh) {
+  const svg = document.getElementById('svg2d');
+  if (!sol2D || !sol2D.sheets.length) return;
+  document.getElementById('sheetLbl').textContent = `Sheet ${curSheet + 1} / ${sol2D.sheets.length}`;
+  const pad = 20, scale = Math.min((800 - 2*pad)/sw, (420 - 2*pad)/sh);
+  const ox = (800 - sw*scale)/2, oy = (420 - sh*scale)/2;
+  let html = `<rect x="${ox}" y="${oy}" width="${sw*scale}" height="${sh*scale}" fill="#1e293b" stroke="#64748b" stroke-width="2"/>`;
+  sol2D.sheets[curSheet].placements.forEach((p, i) => {
+    const col = PALETTE[i % PALETTE.length];
+    const x = ox + p.x*scale, y = oy + p.y*scale, w = p.w*scale, h = p.h*scale;
+    html += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${col}" fill-opacity="0.82" stroke="#0f172a" stroke-width="1.5"/>`;
+    if (w > 40 && h > 22) {
+      html += `<text x="${x+5}" y="${y+15}" fill="#fff" font-size="11" font-weight="600">${p.id}${p.rotated?' [R]':''}</text>`;
+      html += `<text x="${x+5}" y="${y+29}" fill="#e2e8f0" font-size="10">${Math.round(p.w)}x${Math.round(p.h)}</text>`;
+    }
+  });
+  svg.innerHTML = html;
+}
+function prevSheet() { if (sol2D && curSheet > 0) { curSheet--; render2DSheet(+w2d.value, +h2d.value); } }
+function nextSheet() { if (sol2D && curSheet < sol2D.sheets.length - 1) { curSheet++; render2DSheet(+w2d.value, +h2d.value); } }
+
+async function runGantt() {
+  const hor = +document.getElementById('gHor').value, cap = +document.getElementById('gCap').value;
+  const sol = await postJSON('/api/optimize/schedule', { horizon_slots: hor, capacity_per_slot: cap, jobs: JSON.parse(document.getElementById('gJobs').value) });
+  document.getElementById('kgMake').textContent = `${sol.makespan} / ${hor}`;
+  document.getElementById('kgUtil').textContent = `${Number(sol.utilization_pct).toFixed(1)}%`;
+  document.getElementById('kgTime').textContent = `${Number(sol.latency_ms).toFixed(2)} ms`;
+  const svg = document.getElementById('svgGantt'), lm = 110, tm = 30, cw = 660, sw = cw / hor, rh = Math.min(42, 260 / sol.schedule.length);
+  let html = '';
+  for (let t = 0; t <= hor; t++) {
+    const x = lm + t*sw;
+    html += `<line x1="${x}" y1="${tm}" x2="${x}" y2="${tm + sol.schedule.length*rh}" stroke="#334155"/>`;
+    if (t < hor) html += `<text x="${x+6}" y="20" fill="#94a3b8" font-size="12">T${t+1}</text>`;
+  }
+  sol.schedule.forEach((j, idx) => {
+    const y = tm + idx*rh + 5, bh = rh - 10, bx = lm + (j.start_slot-1)*sw, bw = j.duration*sw;
+    const col = PALETTE[idx % PALETTE.length];
+    html += `<text x="10" y="${y + bh/2 + 4}" fill="#e2e8f0" font-size="12" font-weight="600">${j.id}</text>`;
+    html += `<rect x="${bx}" y="${y}" width="${bw}" height="${bh}" rx="4" fill="${col}"/>`;
+    html += `<text x="${bx+8}" y="${y + bh/2 + 4}" fill="#fff" font-size="11" font-weight="700">[${j.start_slot}..${j.end_slot}]</text>`;
+  });
+  svg.innerHTML = html;
+}
+
+async function runTransport() {
+  const sol = await postJSON('/api/optimize/transport', JSON.parse(document.getElementById('tJson').value));
+  document.getElementById('ktCost').textContent = `$${sol.total_cost}`;
+  document.getElementById('ktShip').textContent = sol.total_shipped;
+  document.getElementById('ktTime').textContent = `${Number(sol.latency_ms).toFixed(2)} ms`;
+  document.querySelector('#tTable tbody').innerHTML = sol.routes.map(r =>
+    `<tr><td>${r.from}</td><td>${r.to}</td><td>${r.qty}</td><td>$${r.unit_cost}</td><td>$${r.route_cost}</td></tr>`
+  ).join('');
+}
+
+async function runModel() {
+  const sol = await postJSON('/api/optimize/model', JSON.parse(document.getElementById('mJson').value));
+  document.getElementById('kmStat').textContent = sol.status;
+  document.getElementById('kmObj').textContent = sol.objective_value;
+  document.getElementById('kmTime').textContent = `${Number(sol.latency_ms).toFixed(2)} ms`;
+  document.getElementById('kmOut').textContent = JSON.stringify(sol, null, 2);
+}
+
+(async () => {
+  const h = await (await fetch('/api/health')).json();
+  document.getElementById('healthBadge').textContent = `${h.service} v${h.version} (ONLINE)`;
+  run2D(); runGantt(); runTransport(); runModel();
+})();
+</script>
+</body>
+</html>
+

@@ -36,6 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - Lightweight native GUI built on `RingLibUI 1.0.8` featuring a 2D Nesting vector visualizer (`uiArea`), Production MILP Gantt chart, Supply Chain Logistics runner, and What-If Scenario Simulator.
   - **MadarOpt Enterprise REST API Server (`libraries/madar_opt/api/server.ring`):**
     - Multi-threaded `httplib` HTTP/JSON microservice exposing `/api/health`, `/api/optimize/cutting-1d`, `/api/optimize/cutting-2d`, `/api/optimize/transport`, `/api/optimize/schedule`, and generalized `/api/optimize/model`.
+    - Zero-Node interactive SVG Web Dashboard (`libraries/madar_opt/api/dashboard.html`) served at `GET /`.
+  - **AI-to-Opt Decision Bridge (`libraries/madar_opt/ai/opt_ai_bridge.ring`):**
+    - Integrates `MadarOpt` deterministic optimization engines as native Function-Calling tools inside `madar_ai`'s `AIAgent` (`test_ai_bridge.ring`: 4/4 passed; total 27/27 tests passing).
 
 ## [0.4.3-alpha] - 2026-11-10
 
