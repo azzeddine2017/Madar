@@ -151,3 +151,13 @@ It unifies three decoupled pillars:
   2. `Production Gantt (MILP)`: `uiArea` vector Gantt chart showing job timelines across discrete slots alongside tabular breakdown.
   3. `Supply Chain & Logistics`: Network JSON browser, Tensor-Simplex solver trigger, and dispatch/utilization report.
   4. `1D Cutting & What-If`: Multi-scenario comparative evaluation (`BFD`, `FFD`, `GA`) with automated CSV/JSON export.
+
+### 10. MadarOpt Enterprise REST API Server (`httplib.ring`)
+- **Module:** `libraries/madar_opt/api/server.ring` (multi-threaded C++ `cpp-httplib` HTTP/JSON microservice, default port `8080` or `--port <n>`).
+- **Verified Endpoints (6/6 HTTP/JSON Tests Passed):**
+  - `GET /api/health`
+  - `POST /api/optimize/cutting-1d`
+  - `POST /api/optimize/cutting-2d`
+  - `POST /api/optimize/transport`
+  - `POST /api/optimize/schedule`
+  - `POST /api/optimize/model` (Generalized LP/MILP JSON solver)

@@ -34,6 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - `test_opt.ring` (7/7 passed), `test_modeler.ring` (4/4 passed), `test_cutting_2d.ring` (4/4 passed), `test_transport.ring` (4/4 passed), `test_schedule.ring` (4/4 passed). Total 23/23 tests passing.
   - **MadarOpt Studio Native Desktop Workbench (`libraries/madar_opt/ui/madar_opt_studio.ring`):**
     - Lightweight native GUI built on `RingLibUI 1.0.8` featuring a 2D Nesting vector visualizer (`uiArea`), Production MILP Gantt chart, Supply Chain Logistics runner, and What-If Scenario Simulator.
+  - **MadarOpt Enterprise REST API Server (`libraries/madar_opt/api/server.ring`):**
+    - Multi-threaded `httplib` HTTP/JSON microservice exposing `/api/health`, `/api/optimize/cutting-1d`, `/api/optimize/cutting-2d`, `/api/optimize/transport`, `/api/optimize/schedule`, and generalized `/api/optimize/model`.
 
 ## [0.4.3-alpha] - 2026-11-10
 
