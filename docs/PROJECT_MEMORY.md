@@ -166,3 +166,11 @@ It unifies three decoupled pillars:
 - **AI-to-Opt Decision Bridge (`libraries/madar_opt/ai/opt_ai_bridge.ring`):**
   - Registers `opt_cutting_1d`, `opt_cutting_2d`, `opt_transport`, and `opt_schedule` as native Function-Calling tools on `madar_ai`'s `AIAgent`.
   - **Verification (`tests/test_ai_bridge.ring`):** **4/4 Passed** (Total `MadarOpt` suite: **27/27 Passed** + **6/6 API Endpoints** + **Dashboard HTTP 200**).
+
+### 11. MadarPlot - Interactive Scientific Plotting Library (`libraries/madar_plot/`)
+- **Architecture:** Built atop `HTMLLib` (`HTMLWriter`) and `RingTensor`:
+  - `core/scale_engine.ring`: Heckbert's Nice Numbers tick generator, histogram binning, and direct `RingTensor` extraction (`istensor` -> `tensor_to_list`).
+  - `core/axes.ring`: `MadarAxes` supporting `plot` (solid/dashed), `scatter`, `bar`, `hist`, Matplotlib `tab10` palette, grid, legend, and axis limits.
+  - `core/figure.ring`: `MadarFigure` with `subplot(r, c, idx)` grid and self-contained interactive SVG backend (mouse-wheel zoom, drag pan, live crosshair coordinates, interactive legend toggle, SVG/PNG export).
+  - `madar_plot.ring`: PyPlot-style procedural API (`plt_figure`, `plt_subplot`, `plt_plot`, `plt_scatter`, `plt_bar`, `plt_hist`, `plt_savefig`, `plt_show`).
+- **Verification (`tests/test_madar_plot.ring`):** **4/4 Passed** (Nice ticks & histogram, `RingTensor` scatter, 2x2 subplot grid `outputs/demo_subplots.html`, and procedural `plt_*` API `outputs/demo_pyplot.html`).

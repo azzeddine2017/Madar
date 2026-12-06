@@ -39,6 +39,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - Zero-Node interactive SVG Web Dashboard (`libraries/madar_opt/api/dashboard.html`) served at `GET /`.
   - **AI-to-Opt Decision Bridge (`libraries/madar_opt/ai/opt_ai_bridge.ring`):**
     - Integrates `MadarOpt` deterministic optimization engines as native Function-Calling tools inside `madar_ai`'s `AIAgent` (`test_ai_bridge.ring`: 4/4 passed; total 27/27 tests passing).
+- **MadarPlot Interactive Scientific Plotting Library (`libraries/madar_plot/`):**
+  - Matplotlib-style OOP & procedural (`plt_*`) plotting library built on `HTMLLib` (`HTMLWriter`) and `RingTensor`.
+  - Supports `plot`, `scatter`, `bar`, `hist`, `subplot(rows, cols, idx)`, Heckbert nice ticks, and interactive SVG (zoom, pan, crosshair, legend toggle, SVG/PNG export).
+  - Automated verification (`tests/test_madar_plot.ring`): **4/4 passed**.
 
 ## [0.4.3-alpha] - 2026-11-10
 
