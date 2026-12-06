@@ -139,17 +139,97 @@ class MadarAxes
     }
 
     /*
+    * Function: heatmap
+    * Description: Adds a 2D Heatmap from a 2D RingTensor or 2D Ring List.
+    */
+    func heatmap(xMat, aOpts) {
+        aM = oScaler.toMatrix2D(xMat)
+        cCmap    = optGet(aOpts, :cmap, "viridis")
+        aXLabels = optGet(aOpts, :xlabels, [])
+        aYLabels = optGet(aOpts, :ylabels, [])
+
+        aSeries + [
+            :type    = "heatmap",
+            :matrix  = aM[:matrix],
+            :rows    = aM[:rows],
+            :cols    = aM[:cols],
+            :zmin    = aM[:min],
+            :zmax    = aM[:max],
+            :cmap    = cCmap,
+            :xlabels = aXLabels,
+            :ylabels = aYLabels,
+            :x       = [0.5, aM[:cols] + 0.5],
+            :y       = [0.5, aM[:rows] + 0.5]
+        ]
+        return self
+    }
+
+    /*
+    * Function: surface3d
+    * Description: Adds a 3D surface heightmap (supports 2D RingTensor or 2D List).
+    */
+    func surface3d(xMat, aOpts) {
+        aM = oScaler.toMatrix2D(xMat)
+        bWire = optGet(aOpts, :wireframe, true)
+        cCmap = optGet(aOpts, :cmap, "viridis")
+
+        aSeries + [
+            :type      = "surface3d",
+            :matrix    = aM[:matrix],
+            :rows      = aM[:rows],
+            :cols      = aM[:cols],
+            :zmin      = aM[:min],
+            :zmax      = aM[:max],
+            :wireframe = bWire,
+            :cmap      = cCmap,
+            :x         = [1.0, aM[:cols]],
+            :y         = [1.0, aM[:rows]]
+        ]
+        return self
+    }
+
+    /*
+    * Function: scatter3d
+    * Description: Adds a 3D scatter point cloud (supports RingTensor or List).
+    */
+    func scatter3d(xData, yData, zData, aOpts) {
+        aX = oScaler.toList(xData)
+        aY = oScaler.toList(yData)
+        aZ = oScaler.toList(zData)
+        cColor = optGet(aOpts, :color, nextColor())
+        nSize  = 0.0 + optGet(aOpts, :size, 0.18)
+        cLabel = optGet(aOpts, :label, f"Scatter3D {len(aSeries) + 1}")
+
+        aSeries + [
+            :type  = "scatter3d",
+            :x     = aX,
+            :y     = aY,
+            :z     = aZ,
+            :color = cColor,
+            :size  = nSize,
+            :label = cLabel
+        ]
+        return self
+    }
+
+    /*
     * Function: buildSpec
     * Description: Computes nice axis limits & ticks and returns structured spec map.
     */
     func buildSpec() {
         bCategorical = false
+        bIs3D = false
+        bIsHeatmap = false
         aCatLabels = []
         aAllX = []
         aAllY = []
 
         for s in aSeries {
-            if s[:type] = "bar" {
+            if s[:type] = "surface3d" or s[:type] = "scatter3d" {
+                bIs3D = true
+            elseif s[:type] = "heatmap"
+                bIsHeatmap = true
+            elseif s[:type] = "bar"
                 bCategorical = true
                 aCatLabels = s[:labels]
                 aAllY + 0.0
@@ -185,6 +265,8 @@ class MadarAxes
             :ylabel      = cYLabel,
             :grid        = bGrid,
             :legend      = bLegend,
+            :is_3d       = bIs3D,
+            :is_heatmap  = bIsHeatmap,
             :categorical = bCategorical,
             :categories  = aCatLabels,
             :xticks      = aXTicks,

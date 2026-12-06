@@ -41,8 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - Integrates `MadarOpt` deterministic optimization engines as native Function-Calling tools inside `madar_ai`'s `AIAgent` (`test_ai_bridge.ring`: 4/4 passed; total 27/27 tests passing).
 - **MadarPlot Interactive Scientific Plotting Library (`libraries/madar_plot/`):**
   - Matplotlib-style OOP & procedural (`plt_*`) plotting library built on `HTMLLib` (`HTMLWriter`) and `RingTensor`.
-  - Supports `plot`, `scatter`, `bar`, `hist`, `subplot(rows, cols, idx)`, Heckbert nice ticks, and interactive SVG (zoom, pan, crosshair, legend toggle, SVG/PNG export).
-  - Automated verification (`tests/test_madar_plot.ring`): **4/4 passed**.
+  - Supports 2D (`plot`, `scatter`, `bar`, `hist`, `heatmap` with Viridis/Plasma colormaps), 3D WebGL (`surface3d`, `scatter3d` via `HTMLLib` `Three.js` + `OrbitControls`), `subplot(rows, cols, idx)`, and `HTTPLib` live preview server (`plt_serve`).
+  - Integrated visual report example with `MadarOpt` (`examples/madaropt_visual_report.ring`).
+  - Automated verification (`tests/test_madar_plot.ring`): **6/6 passed** + Live HTTP 200 preview.
 
 ## [0.4.3-alpha] - 2026-11-10
 

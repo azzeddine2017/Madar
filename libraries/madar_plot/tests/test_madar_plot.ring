@@ -12,7 +12,7 @@ func main() {
     ? "===================================================================="
 
     nPassed = 0
-    nTotal  = 4
+    nTotal  = 6
 
     # ---------------------------------------------------------------
     # Test 1: ScaleEngine Nice Ticks & Histogram Binning
@@ -125,6 +125,77 @@ func main() {
         nPassed++
     else
         ? "  [FAIL] Procedural plt_* export failed"
+    }
+
+    # ---------------------------------------------------------------
+    # Test 5: RingTensor 2D Heatmap & 3D Surface + Scatter3D (Three.js)
+    # ---------------------------------------------------------------
+    ? "Test 5: RingTensor 2D Heatmap & Three.js 3D Surface/Scatter3D..."
+    tHeat = tensor([5, 5], "Float32")
+    for nR = 1 to 5 {
+        for nC = 1 to 5 {
+            tensor_set(tHeat, nR, nC, (nR * 2.0) + cos(nC))
+        }
+    }
+
+    aSurf = []
+    for nR = 1 to 15 {
+        aRow = []
+        for nC = 1 to 15 {
+            nDx = (nR - 8) * 0.5
+            nDy = (nC - 8) * 0.5
+            nRad = sqrt(nDx*nDx + nDy*nDy) + 0.001
+            aRow + (sin(nRad * 2.0) / nRad)
+        }
+        aSurf + aRow
+    }
+
+    oFig3D = new MadarFigure(1200, 600)
+    oFig3D.suptitle("MadarPlot Phase 2: RingTensor Heatmap & Three.js 3D")
+
+    oFig3D.subplot(1, 2, 1)
+    oFig3D.setTitle("5x5 RingTensor Matrix Heatmap")
+    oFig3D.heatmap(tHeat, [:cmap = "plasma"])
+
+    oFig3D.subplot(1, 2, 2)
+    oFig3D.setTitle("3D Sinc Surface (OrbitControls)")
+    oFig3D.surface3d(aSurf, [:cmap = "viridis", :wireframe = true])
+
+    cOut3 = "../outputs/demo_3d_heatmap.html"
+    oFig3D.savefig(cOut3)
+
+    if fexists(cOut3) {
+        cH3 = read(cOut3)
+        if substr(cH3, "three") > 0 and substr(cH3, "heatmap") > 0 and substr(cH3, "surface3d") > 0 {
+            ? f"  [PASS] Exported RingTensor Heatmap + Three.js 3D Surface -> {cOut3} ({len(cH3)} bytes)"
+            nPassed++
+        else
+            ? "  [FAIL] Missing 3D or heatmap spec in generated HTML"
+        }
+    else
+        ? "  [FAIL] 3D/Heatmap HTML not created"
+    }
+
+    # ---------------------------------------------------------------
+    # Test 6: Scatter3D API Verification
+    # ---------------------------------------------------------------
+    ? "Test 6: Scatter3D Point Cloud Generation..."
+    oFigS3 = new MadarFigure(800, 500)
+    oFigS3.suptitle("3D Spiral Scatter")
+    aSX = [] aSY = [] aSZ = []
+    for nK = 1 to 30 {
+        nT = nK * 0.3
+        aSX + (cos(nT) * 3.0)
+        aSY + (sin(nT) * 3.0)
+        aSZ + (nT * 0.4)
+    }
+    oFigS3.scatter3d(aSX, aSY, aSZ, [:color = "#38bdf8", :size = 0.22])
+    cS3HTML = oFigS3.renderHTML()
+    if substr(cS3HTML, "scatter3d") > 0 and substr(cS3HTML, "OrbitControls") > 0 {
+        ? "  [PASS] Scatter3D rendered with Three.js OrbitControls"
+        nPassed++
+    else
+        ? "  [FAIL] Scatter3D render mismatch"
     }
 
     ? "===================================================================="

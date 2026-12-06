@@ -152,3 +152,63 @@ class MadarScaleEngine
         ]
     }
 
+    /*
+    * Function: toMatrix2D
+    * Description: Converts a 2D RingTensor or 2D List into [:matrix, :rows, :cols, :min, :max].
+    */
+    func toMatrix2D(xMat) {
+        aMat = []
+        nRows = 0
+        nCols = 0
+        nMin = 999999999.0
+        nMax = -999999999.0
+
+        if istensor(xMat) {
+            aShape = tensor_shape(xMat)
+            if len(aShape) >= 2 {
+                nRows = aShape[1]
+                nCols = aShape[2]
+                for nR = 1 to nRows {
+                    aRow = []
+                    for nC = 1 to nCols {
+                        nVal = 0.0 + tensor_get(xMat, nR, nC)
+                        if nVal < nMin { nMin = nVal }
+                        if nVal > nMax { nMax = nVal }
+                        aRow + nVal
+                    }
+                    aMat + aRow
+                }
+            }
+        elseif isList(xMat) and len(xMat) > 0
+            nRows = len(xMat)
+            if isList(xMat[1]) {
+                nCols = len(xMat[1])
+                for nR = 1 to nRows {
+                    aRow = []
+                    for nC = 1 to nCols {
+                        nVal = 0.0 + xMat[nR][nC]
+                        if nVal < nMin { nMin = nVal }
+                        if nVal > nMax { nMax = nVal }
+                        aRow + nVal
+                    }
+                    aMat + aRow
+                }
+            }
+        }
+
+        if nRows = 0 or nCols = 0 {
+            nMin = 0.0
+            nMax = 1.0
+        elseif fabs(nMax - nMin) < 0.000001
+            nMax = nMin + 1.0
+        }
+
+        return [
+            :matrix = aMat,
+            :rows   = nRows,
+            :cols   = nCols,
+            :min    = nMin,
+            :max    = nMax
+        ]
+    }
+

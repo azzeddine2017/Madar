@@ -83,6 +83,9 @@ class MadarFigure
     func scatter(xData, yData, aOpts) { aAxesList[nActiveAx].scatter(xData, yData, aOpts); return self }
     func bar(aLabels, yData, aOpts) { aAxesList[nActiveAx].bar(aLabels, yData, aOpts); return self }
     func hist(xData, nBins, aOpts) { aAxesList[nActiveAx].hist(xData, nBins, aOpts); return self }
+    func heatmap(xMat, aOpts) { aAxesList[nActiveAx].heatmap(xMat, aOpts); return self }
+    func surface3d(xMat, aOpts) { aAxesList[nActiveAx].surface3d(xMat, aOpts); return self }
+    func scatter3d(xData, yData, zData, aOpts) { aAxesList[nActiveAx].scatter3d(xData, yData, zData, aOpts); return self }
 
     /*
     * Function: renderHTML
@@ -96,8 +99,15 @@ class MadarFigure
         # Build JSON specification for all subplots
         nCount = nRows * nCols
         aSpecs = []
+        bHas3D = false
         for nI = 1 to nCount {
-            aSpecs + aAxesList[nI].buildSpec()
+            sp = aAxesList[nI].buildSpec()
+            if sp[:is_3d] { bHas3D = true }
+            aSpecs + sp
+        }
+        if bHas3D {
+            oHTML.enableThreeJS()
+            oHTML.enableOrbitControls()
         }
         cSpecJSON = list2json([
             :suptitle = cSupTitle,
@@ -142,6 +152,10 @@ class MadarFigure
         return true
     }
 
+    func serve(nPort) {
+        madarplot_serve_html(renderHTML(), nPort)
+    }
+
     private
 
     func getPlotCSS() {
@@ -167,7 +181,7 @@ body { margin: 0; background: #f8fafc; color: #0f172a; font-family: 'Segoe UI', 
 
     func getPlotJS() {
         return `
-(function() {
+window.addEventListener('load', function() {
   const grid = document.getElementById('mp-grid');
   const W = 620, H = 380, PAD = { l: 64, r: 24, t: 38, b: 50 };
   const PW = W - PAD.l - PAD.r, PH = H - PAD.t - PAD.b;
@@ -175,6 +189,166 @@ body { margin: 0; background: #f8fafc; color: #0f172a; font-family: 'Segoe UI', 
   function fmt(v) {
     if (Math.abs(v) >= 1000 || (Math.abs(v) > 0 && Math.abs(v) < 0.01)) return v.toExponential(1);
     return Number(v.toFixed(2)).toString();
+  }
+
+  function cmapColor(t, cmap) {
+    t = Math.max(0, Math.min(1, t));
+    const stops = cmap === 'plasma'
+      ? [[13,8,135],[126,3,168],[204,71,120],[248,149,64],[240,249,33]]
+      : [[68,1,84],[59,82,139],[33,145,140],[94,201,98],[253,231,37]];
+    const idx = t * (stops.length - 1), i = Math.floor(idx), f = idx - i;
+    const c1 = stops[i], c2 = stops[Math.min(i + 1, stops.length - 1)];
+    const r = Math.round(c1[0] + (c2[0] - c1[0]) * f);
+    const g = Math.round(c1[1] + (c2[1] - c1[1]) * f);
+    const b = Math.round(c1[2] + (c2[2] - c1[2]) * f);
+    return { css: 'rgb('+r+','+g+','+b+')', r: r/255, g: g/255, b: b/255 };
+  }
+
+  function render3D(card, ax, coordsEl, btns) {
+    coordsEl.textContent = '3D WebGL (Drag: Orbit | Scroll: Zoom)';
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'width:100%;height:380px;border-radius:6px;overflow:hidden;background:#0f172a;position:relative;';
+    if (ax.title) {
+      const ttl = document.createElement('div');
+      ttl.textContent = ax.title;
+      ttl.style.cssText = 'position:absolute;top:8px;left:12px;color:#f1f5f9;font-size:13px;font-weight:700;z-index:2;pointer-events:none;';
+      wrap.appendChild(ttl);
+    }
+    card.appendChild(wrap);
+
+    const w = wrap.clientWidth || 600, h = 380;
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0f172a);
+    const camera = new THREE.PerspectiveCamera(45, w / h, 0.1, 1000);
+    camera.position.set(10, 8, 12);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(w, h);
+    wrap.appendChild(renderer.domElement);
+
+    const controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    scene.add(new THREE.AmbientLight(0xffffff, 0.75));
+    const dl = new THREE.DirectionalLight(0xffffff, 0.65); dl.position.set(8, 14, 10); scene.add(dl);
+    scene.add(new THREE.GridHelper(12, 12, 0x334155, 0x1e293b));
+    scene.add(new THREE.AxesHelper(6));
+
+    ax.series.forEach(s => {
+      if (s.type === 'surface3d' && s.rows > 1 && s.cols > 1) {
+        const geo = new THREE.PlaneGeometry(10, 10, s.cols - 1, s.rows - 1);
+        geo.rotateX(-Math.PI / 2);
+        const pos = geo.attributes.position;
+        const colors = [];
+        const zRange = (s.zmax - s.zmin) || 1;
+        for (let r = 0; r < s.rows; r++) {
+          for (let c = 0; c < s.cols; c++) {
+            const idx = r * s.cols + c;
+            const zVal = s.matrix[r][c];
+            const t = (zVal - s.zmin) / zRange;
+            pos.setY(idx, t * 4.5);
+            const col = cmapColor(t, s.cmap || 'viridis');
+            colors.push(col.r, col.g, col.b);
+          }
+        }
+        geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+        geo.computeVertexNormals();
+        const mat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.45, metalness: 0.1 });
+        scene.add(new THREE.Mesh(geo, mat));
+        if (s.wireframe) {
+          const wf = new THREE.WireframeGeometry(geo);
+          scene.add(new THREE.LineSegments(wf, new THREE.LineBasicMaterial({ color: 0x0f172a, opacity: 0.28, transparent: true })));
+        }
+      } else if (s.type === 'scatter3d') {
+        const spGeo = new THREE.SphereGeometry(s.size || 0.18, 12, 12);
+        const spMat = new THREE.MeshStandardMaterial({ color: s.color || '#38bdf8' });
+        for (let i = 0; i < s.x.length; i++) {
+          const m = new THREE.Mesh(spGeo, spMat);
+          m.position.set(s.x[i], s.z[i], s.y[i]);
+          scene.add(m);
+        }
+      }
+    });
+
+    btns.innerHTML = '';
+    const bReset = document.createElement('button'); bReset.textContent = 'Reset 3D View';
+    bReset.onclick = () => { camera.position.set(10, 8, 12); controls.target.set(0, 0, 0); controls.update(); };
+    btns.appendChild(bReset);
+
+    function animate() {
+      requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+  }
+
+  function render3DFallback(card, ax, coordsEl, btns) {
+    coordsEl.textContent = '3D Canvas (Drag to Rotate)';
+    const canvas = document.createElement('canvas');
+    canvas.width = 620; canvas.height = 380;
+    canvas.style.cssText = 'width:100%;height:auto;border-radius:6px;background:#0f172a;cursor:grab;display:block;';
+    card.appendChild(canvas);
+    const ctx = canvas.getContext('2d');
+    let yaw = 0.65, pitch = 0.55, drag = false, lx = 0, ly = 0;
+
+    function proj(x, y, z) {
+      const cy = Math.cos(yaw), sy = Math.sin(yaw);
+      const cp = Math.cos(pitch), sp = Math.sin(pitch);
+      const x1 = x * cy - y * sy, y1 = x * sy + y * cy;
+      const y2 = y1 * cp - z * sp, z2 = y1 * sp + z * cp;
+      const scale = 260 / (8 + y2 * 0.25);
+      return { sx: canvas.width/2 + x1 * scale, sy: canvas.height/2 + 30 - z2 * scale, d: y2 };
+    }
+
+    function draw3D() {
+      ctx.fillStyle = '#0f172a'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      if (ax.title) { ctx.fillStyle = '#f1f5f9'; ctx.font = 'bold 13px Segoe UI'; ctx.fillText(ax.title, 14, 22); }
+      ax.series.forEach(s => {
+        if (s.type === 'surface3d' && s.rows > 1 && s.cols > 1) {
+          const zRange = (s.zmax - s.zmin) || 1;
+          const quads = [];
+          for (let r = 0; r < s.rows - 1; r++) {
+            for (let c = 0; c < s.cols - 1; c++) {
+              const pts = [[r,c],[r+1,c],[r+1,c+1],[r,c+1]].map(([rr,cc]) => {
+                const nx = ((cc / (s.cols - 1)) - 0.5) * 8;
+                const ny = ((rr / (s.rows - 1)) - 0.5) * 8;
+                const nz = (((s.matrix[rr][cc] - s.zmin) / zRange) - 0.3) * 4;
+                return proj(nx, ny, nz);
+              });
+              const avgD = (pts[0].d + pts[1].d + pts[2].d + pts[3].d) / 4;
+              const t = (s.matrix[r][c] - s.zmin) / zRange;
+              quads.push({ pts, avgD, col: cmapColor(t, s.cmap || 'viridis').css });
+            }
+          }
+          quads.sort((a, b) => b.avgD - a.avgD);
+          quads.forEach(q => {
+            ctx.beginPath();
+            ctx.moveTo(q.pts[0].sx, q.pts[0].sy);
+            for (let k = 1; k < 4; k++) ctx.lineTo(q.pts[k].sx, q.pts[k].sy);
+            ctx.closePath();
+            ctx.fillStyle = q.col; ctx.fill();
+            if (s.wireframe) { ctx.strokeStyle = 'rgba(15,23,42,0.45)'; ctx.lineWidth = 0.8; ctx.stroke(); }
+          });
+        } else if (s.type === 'scatter3d') {
+          for (let i = 0; i < s.x.length; i++) {
+            const p = proj(s.x[i], s.y[i], s.z[i]);
+            ctx.beginPath(); ctx.arc(p.sx, p.sy, 4, 0, Math.PI * 2);
+            ctx.fillStyle = s.color || '#38bdf8'; ctx.fill();
+          }
+        }
+      });
+    }
+    canvas.onmousedown = e => { drag = true; lx = e.clientX; ly = e.clientY; };
+    window.addEventListener('mouseup', () => { drag = false; });
+    canvas.onmousemove = e => {
+      if (!drag) return;
+      yaw += (e.clientX - lx) * 0.01; pitch = Math.max(-1.4, Math.min(1.4, pitch + (e.clientY - ly) * 0.01));
+      lx = e.clientX; ly = e.clientY; draw3D();
+    };
+    btns.innerHTML = '';
+    const bReset = document.createElement('button'); bReset.textContent = 'Reset 3D View';
+    bReset.onclick = () => { yaw = 0.65; pitch = 0.55; draw3D(); };
+    btns.appendChild(bReset);
+    draw3D();
   }
 
   MADAR_PLOT_SPEC.axes.forEach((ax, axIdx) => {
@@ -194,6 +368,17 @@ body { margin: 0; background: #f8fafc; color: #0f172a; font-family: 'Segoe UI', 
     const bPng   = document.createElement('button'); bPng.textContent = 'Export PNG';
     btns.append(bReset, ' ', bSvg, ' ', bPng);
     toolbar.append(coordsEl, btns);
+
+    if (ax.is_3d) {
+      card.append(toolbar);
+      grid.appendChild(card);
+      if (typeof THREE !== 'undefined') {
+        render3D(card, ax, coordsEl, btns);
+      } else {
+        render3DFallback(card, ax, coordsEl, btns);
+      }
+      return;
+    }
 
     const svgNS = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(svgNS, 'svg');
@@ -291,6 +476,23 @@ body { margin: 0; background: #f8fafc; color: #0f172a; font-family: 'Segoe UI', 
             const bh = Math.max(0, y0 - cy);
             out += '<rect x="' + xL.toFixed(2) + '" y="' + cy.toFixed(2) + '" width="' + Math.max(1, xR - xL - 1).toFixed(2) + '" height="' + bh.toFixed(2) + '" fill="' + s.color + '" fill-opacity="0.82" stroke="#ffffff" stroke-width="1"/>';
           }
+        } else if (s.type === 'heatmap' && s.rows > 0 && s.cols > 0) {
+          const zRange = (s.zmax - s.zmin) || 1;
+          for (let r = 0; r < s.rows; r++) {
+            for (let c = 0; c < s.cols; c++) {
+              const val = s.matrix[r][c];
+              const t = (val - s.zmin) / zRange;
+              const col = cmapColor(t, s.cmap || 'viridis');
+              const x0 = sx(c + 0.5), x1 = sx(c + 1.5);
+              const y0 = sy(r + 1.5), y1 = sy(r + 0.5);
+              const cw = Math.max(1, x1 - x0), ch = Math.max(1, y1 - y0);
+              out += '<rect x="' + x0.toFixed(2) + '" y="' + y0.toFixed(2) + '" width="' + cw.toFixed(2) + '" height="' + ch.toFixed(2) + '" fill="' + col.css + '" stroke="#ffffff" stroke-width="0.6"/>';
+              if (s.rows <= 8 && s.cols <= 8 && cw > 28 && ch > 18) {
+                const txtCol = t > 0.55 ? '#0f172a' : '#ffffff';
+                out += '<text x="' + (x0 + cw/2).toFixed(1) + '" y="' + (y0 + ch/2 + 4).toFixed(1) + '" text-anchor="middle" font-size="10" font-weight="600" fill="' + txtCol + '">' + fmt(val) + '</text>';
+              }
+            }
+          }
         }
       });
       out += '</g>';
@@ -363,19 +565,46 @@ body { margin: 0; background: #f8fafc; color: #0f172a; font-family: 'Segoe UI', 
       if (ch) ch.style.display = 'none';
     });
 
+    function buildStandaloneSVG() {
+      const clone = svg.cloneNode(true);
+      clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+      clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
+      clone.setAttribute('width', W);
+      clone.setAttribute('height', H);
+      return '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(clone);
+    }
+
     bReset.onclick = () => { view = { ...origView }; draw(); };
     bSvg.onclick = () => {
-      const blob = new Blob([svg.outerHTML], { type: 'image/svg+xml' });
-      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'madar_plot_' + (axIdx+1) + '.svg'; a.click();
+      const svgStr = buildStandaloneSVG();
+      const blob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'madar_plot_' + (axIdx + 1) + '.svg';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     };
     bPng.onclick = () => {
+      const svgStr = buildStandaloneSVG();
       const img = new Image();
-      const svgBlob = new Blob([svg.outerHTML], { type: 'image/svg+xml;charset=utf-8' });
+      const svgBlob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
       const url = URL.createObjectURL(svgBlob);
       img.onload = () => {
-        const c = document.createElement('canvas'); c.width = W * 2; c.height = H * 2;
-        const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0, c.width, c.height);
-        const a = document.createElement('a'); a.href = c.toDataURL('image/png'); a.download = 'madar_plot_' + (axIdx+1) + '.png'; a.click();
+        const c = document.createElement('canvas');
+        c.width = W * 2; c.height = H * 2;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, c.width, c.height);
+        ctx.drawImage(img, 0, 0, c.width, c.height);
+        const a = document.createElement('a');
+        a.href = c.toDataURL('image/png');
+        a.download = 'madar_plot_' + (axIdx + 1) + '.png';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
         URL.revokeObjectURL(url);
       };
       img.src = url;
@@ -383,6 +612,6 @@ body { margin: 0; background: #f8fafc; color: #0f172a; font-family: 'Segoe UI', 
 
     draw();
   });
-})();
+});
 `
     }

@@ -8,6 +8,7 @@
 load "core/scale_engine.ring"
 load "core/axes.ring"
 load "core/figure.ring"
+load "core/live_server.ring"
 
 _oMadarCurrentFig = NULL
 
@@ -48,6 +49,23 @@ func plt_bar(aLabels, yData, aOpts) {
 
 func plt_hist(xData, nBins, aOpts) {
     return plt_ensure_fig().gca().hist(xData, nBins, aOpts)
+}
+
+func plt_heatmap(xMat, aOpts) {
+    return plt_ensure_fig().gca().heatmap(xMat, aOpts)
+}
+
+func plt_surface3d(xMat, aOpts) {
+    return plt_ensure_fig().gca().surface3d(xMat, aOpts)
+}
+
+func plt_scatter3d(xData, yData, zData, aOpts) {
+    return plt_ensure_fig().gca().scatter3d(xData, yData, zData, aOpts)
+}
+
+func plt_serve(nPort) {
+    cHTML = plt_ensure_fig().renderHTML()
+    madarplot_serve_html(cHTML, nPort)
 }
 
 func plt_title(cText) {
