@@ -12,6 +12,7 @@ load "config.ring"
 load "tools/base_tool.ring"
 load "tools/system_tools.ring"
 load "tools/dev_tools.ring"
+load "tools/opt_tools.ring"
 load "skills/base_skill.ring"
 load "core/memory_tier.ring"
 load "core/tool_caller.ring"
@@ -107,6 +108,10 @@ class AgentApp
 		oRegistry.register(new RingRunTool())
 		oRegistry.register(new RememberTool(oMemory))
 		oRegistry.register(new CreateSkillTool(oSkillManager))
+		oRegistry.register(new OptCutting1DTool())
+		oRegistry.register(new OptCutting2DTool())
+		oRegistry.register(new OptTransportTool())
+		oRegistry.register(new OptScheduleTool())
 		? uiInfo(f"  [Tools]           Loaded {oRegistry.count()} active tools.")
 
 	func setupSkills()
@@ -242,7 +247,7 @@ class AgentApp
 
 		cPrompt += "<|im_start|>user" + nl + cUserContent + "<|im_end|>" + nl
 		cPrompt += "<|im_start|>assistant" + nl
-? uiSuccess(cPrompt) 
+		// ? uiSuccess(cPrompt) 
 		return cPrompt
 
 	async func processTurn(cUserInput)
@@ -403,6 +408,105 @@ class AgentApp
 		# Update Clean Conversation History (Without ephemeral RAG bloat)
 		aHistory + [:role = "user", :content = cUserInput]
 		aHistory + [:role = "assistant", :content = cResponse]
+
+	func askWebTurn(cUserInput)
+		cUserInput = trim(cUserInput)
+		if cUserInput = ""
+			return [:reply = "", :tool_used = "", :tool_result = []]
+		ok
+
+		# 0. Fast Arithmetic Guard (before SemanticRouter so "احسب 5*5*8" never misroutes)
+		cExprPre = oEntityExtractor.extractMathExpression(cUserInput)
+		if cExprPre != "" and (substr(cExprPre, "*") > 0 or substr(cExprPre, "+") > 0 or substr(cExprPre, "-") > 0 or substr(cExprPre, "/") > 0)
+			cRes = oRegistry.execute("calc", [cExprPre])
+			cDirectResp = f"الناتج الحسابي لـ ({cExprPre}) هو: {cRes}"
+			aHistory + [:role = "user", :content = cUserInput]
+			aHistory + [:role = "assistant", :content = cDirectResp]
+			return [:reply = cDirectResp, :tool_used = "calc", :tool_result = [:expr = cExprPre, :result = cRes]]
+		ok
+
+		# 1. Semantic Intent Classification via BGE-M3
+		aRoute = oSemanticRouter.route(cUserInput)
+		oIntent = NULL
+		bIsActionOrCode = (substr(cUserInput, "اكتب") > 0 or substr(cUserInput, "دالة") > 0 or substr(cUserInput, "كود") > 0 or substr(cUserInput, "مثال") > 0 or substr(cUserInput, "اشرح") > 0 or substr(lower(cUserInput), "write") > 0 or substr(lower(cUserInput), "function") > 0 or substr(lower(cUserInput), "code") > 0 or substr(lower(cUserInput), "example") > 0)
+		if aRoute != NULL
+			oIntent = aRoute[1]
+			fScore  = aRoute[2]
+			if oIntent.cType = "direct_response" and fScore >= 0.72 and !bIsActionOrCode
+				aHistory + [:role = "user", :content = cUserInput]
+				aHistory + [:role = "assistant", :content = oIntent.cResponse]
+				return [:reply = oIntent.cResponse, :tool_used = "", :tool_result = []]
+			ok
+			if oIntent.cType = "direct_tool" and oIntent.cToolName = "calc" and fScore >= 0.65
+				cExpr = oEntityExtractor.extractMathExpression(cUserInput)
+				if cExpr != ""
+					cRes = oRegistry.execute("calc", [cExpr])
+					cDirectResp = f"الناتج الحسابي لـ ({cExpr}) هو: {cRes}"
+					aHistory + [:role = "user", :content = cUserInput]
+					aHistory + [:role = "assistant", :content = cDirectResp]
+					return [:reply = cDirectResp, :tool_used = "calc", :tool_result = [:expr = cExpr, :result = cRes]]
+				ok
+			ok
+		ok
+
+		# 2. Scoped Prompt & LLM Generation
+		cPrompt = buildScopedPrompt(cUserInput, oIntent)
+		oModel.prefill(cPrompt, nMaxGenTokens)
+		cResponse = ""
+		while oModel.hasMore()
+			cChunk = oModel.step()
+			if cChunk != ""
+				cResponse += cChunk
+			ok
+		end
+
+		cLastTool = ""
+		aLastResult = []
+
+		# 3. Tool Calling & Synthesis
+		if oToolCaller.hasToolCall(cResponse)
+			aCalls = oToolCaller.extractToolCalls(cResponse)
+			if len(aCalls) > 0
+				cToolOutput = ""
+				for callItem in aCalls
+					cToolName = callItem[1]
+					aArgs     = callItem[2]
+					cRes = oRegistry.execute(cToolName, aArgs)
+					cLastTool = cToolName
+					aLastResult = [:raw = cRes]
+					if left(trim(cRes), 1) = "{" or left(trim(cRes), 1) = "["
+						try
+							aParsed = json2list(cRes)
+							if isList(aParsed)
+								aLastResult = aParsed
+							ok
+						catch
+							aLastResult = [:raw = cRes]
+						done
+					ok
+					cToolOutput += f"<tool_response name='{cToolName}'>" + nl + cRes + nl + "</tool_response>" + nl
+				next
+
+				cSynthesisPrompt = cPrompt + cResponse + "<|im_end|>" + nl +
+					"<|im_start|>user" + nl +
+					"Tool Results:" + nl + cToolOutput + nl +
+					"Please provide the final synthesized response based on the tool results." +
+					"<|im_end|>" + nl +
+					"<|im_start|>assistant" + nl
+
+				cFinal = oModel.generateStream(cSynthesisPrompt, nMaxGenTokens)
+				cResponse = cFinal
+			ok
+		ok
+
+		aHistory + [:role = "user", :content = cUserInput]
+		aHistory + [:role = "assistant", :content = cResponse]
+
+		return [
+			:reply       = cResponse,
+			:tool_used   = cLastTool,
+			:tool_result = aLastResult
+		]
 
 	func run()
 		if !bRunning return ok

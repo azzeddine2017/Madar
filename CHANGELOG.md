@@ -44,6 +44,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Supports 2D (`plot`, `scatter`, `bar`, `hist`, `heatmap` with Viridis/Plasma colormaps), 3D WebGL (`surface3d`, `scatter3d` via `HTMLLib` `Three.js` + `OrbitControls`), `subplot(rows, cols, idx)`, and `HTTPLib` live preview server (`plt_serve`).
   - Integrated visual report example with `MadarOpt` (`examples/madaropt_visual_report.ring`).
   - Automated verification (`tests/test_madar_plot.ring`): **6/6 passed** + Live HTTP 200 preview.
+- **MadarAgent Web Studio (`examples/MadarAgent/`):**
+  - Integrated `MadarOpt` DIOS tools (`opt_cutting_1d`, `opt_cutting_2d`, `opt_transport`, `opt_schedule`) into `MadarAgent` (`tools/opt_tools.ring`, `app.ring`).
+  - Built modern RTL/LTR Glassmorphism Chat UI via `HTMLLib` (`web/agent_ui.ring`) with inline SVG 2D Nesting & Gantt visualizations, served by `HTTPLib` (`web/agent_server.ring`).
 
 ## [0.4.3-alpha] - 2026-11-10
 

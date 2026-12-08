@@ -176,3 +176,11 @@ It unifies three decoupled pillars:
   - `madar_plot.ring`: PyPlot-style procedural API (`plt_figure`, `plt_subplot`, `plt_plot`, `plt_scatter`, `plt_bar`, `plt_hist`, `plt_heatmap`, `plt_surface3d`, `plt_scatter3d`, `plt_savefig`, `plt_show`, `plt_serve`).
   - `examples/madaropt_visual_report.ring`: Combines `MadarOpt` (`RingTensor` distance matrix + What-If scenarios) with `MadarPlot`.
 - **Verification (`tests/test_madar_plot.ring`):** **6/6 Passed** + Live `HTTPLib` Server **HTTP 200**.
+
+### 12. MadarAgent Web Studio (`examples/MadarAgent/` + `MadarOpt` Integration)
+- **Tool Bridge (`examples/MadarAgent/tools/opt_tools.ring` + `app.ring`):**
+  - Wrapped `opt_cutting_1d`, `opt_cutting_2d`, `opt_transport`, and `opt_schedule` as `AgentTool` subclasses registered in `AgentApp.setupTools()`.
+- **Modern Glassmorphism UI (`examples/MadarAgent/web/agent_ui.ring` via `HTMLLib`):**
+  - RTL/LTR toggleable chat workspace with sidebar status, registered tool badges, quick DIOS presets, and inline SVG visualizations (2D Nesting sheets, Gantt charts, Transport dispatch tables).
+- **HTTP/JSON Server (`examples/MadarAgent/web/agent_server.ring` via `httplib.ring`):**
+  - Exposes `GET /`, `GET /api/status`, and `POST /api/chat` (verified 5/5 live HTTP checks: UI `200`, `opt_cutting_2d`, `opt_schedule`, `opt_transport`).

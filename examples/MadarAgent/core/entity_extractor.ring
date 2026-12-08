@@ -11,8 +11,8 @@ class EntityExtractor
 	func extractMathExpression(cText)
 		cClean = trim(cText)
 
-		# Pattern targeting math sequences containing numbers and operators
-		cPattern = "([0-9\.]+\s*[\+\-\*\/\^\%]\s*[0-9\.\s\+\-\*\/\(\)\^\%]+)"
+		# Pattern targeting math sequences containing numbers, parens, and operators
+		cPattern = "([\(\s]*[0-9\.]+\s*[\+\-\*\/\^\%]\s*[0-9\.\s\+\-\*\/\(\)\^\%]+)"
 		oRegex = new RegEx(cPattern, 0)
 
 		if oRegex.match(cClean)
