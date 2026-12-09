@@ -47,6 +47,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **MadarAgent Web Studio (`examples/MadarAgent/`):**
   - Integrated `MadarOpt` DIOS tools (`opt_cutting_1d`, `opt_cutting_2d`, `opt_transport`, `opt_schedule`) into `MadarAgent` (`tools/opt_tools.ring`, `app.ring`).
   - Built modern RTL/LTR Glassmorphism Chat UI via `HTMLLib` (`web/agent_ui.ring`) with inline SVG 2D Nesting & Gantt visualizations, served by `HTTPLib` (`web/agent_server.ring`).
+  
+- **MadarSentinel Autonomous AI-Native API Firewall & Deception Gateway (`examples/MadarSentinel/`):**
+  - **3-Tier Hybrid Inspection Pipeline (`sentinel_app.ring`):**
+    - **Tier 0 (`core/behavioral_dataframe.ring`, `core/security_extractor.ring`)**: Sub-millisecond deterministic pre-filtering (`0.42–0.78 ms`) featuring independent `IP` and `session_id` sliding-window tracking (`RingTensor` Float32 mean/std burst & robotic cadence detection), bounded TTL IP banning (`nMaxBanCapSec = 300`, `nMaxBannedIPs = 4096`) with RFC 1918/loopback protection, recursive `%XX` URL hex decoding (`%09`/`%0A`/`%0D` whitespace normalization), standard/unpadded URL-safe Base64 extraction, and compiled PCRE2 (`ringregex`) rules covering SSRF, Path Traversal, SQLi, Command Injection, sensitive file probes (`/.env`, `/.git/`), and prompt override tokens.
+    - **Tier 0.5 (`sentinel_app.ring`)**: Static asset fast-path bypass and normalized `AllowCache` (numeric ID folding via `normalizeCacheKey`, bounded 2,000-entry / 60s TTL cache), accelerating repeated benign API traffic from `2,493.79 ms` down to **`0.40 ms`**.
+    - **Tier 1 (`core/threat_radar.ring`, `threat_kb/seed_kb.ring`)**: Zero-LLM, injection-immune semantic threat radar combining `BgeModel` (`bge-m3-q4_0.gguf`, 1024-dim, OpenCL Zero-Copy GPU accelerated) with `MadarVectorDB` decoupled disk storage (`.vec`/`.idx`/`.meta`) and `TwoTierMemory` (`oBaseKB` read-only baseline + `oWorkingKB` deduplicated incident memory), tracking attack and benign similarity scores independently across 32 curated OWASP, Prompt Injection, and benign baseline vectors.
+    - **Tier 2 (`core/sanitizer.ring`, `core/tarpit_engine.ring`, `skills/`)**: Scoped cognitive classification (`QwenModel` / `BitNet` with `MadarContextManager`, `fTemp = 0.0`, `skills/skill_prompt_injection.md`, `skills/skill_api_recon.md`), case-insensitive PCRE2 ChatML/control-token neutralization (`SentinelSanitizer`), `<UNTRUSTED_PAYLOAD>` delimiter isolation, deterministic `safeToJSON` control-byte stripping (`0..31`, `127`), safe `oWorkingKB` promotion (`>= 0.85` confidence gate, `0.50` error fallback), and synthetic honeypot / context-poisoning payload generation (`TarpitEngine`).
+  - **Hardened Daemon, Reverse Proxy & Live SOC Dashboard (`sentinel_server.ring`):**
+    - `HTTPLib` service bound strictly to `127.0.0.1` enforcing `MADAR_SENTINEL_SECRET` (`X-Sentinel-Secret` / `Authorization: Bearer`), exposing `/api/inspect`, `/api/status`, `/api/incidents`, and protected live-refreshing SOC UI (`/_sentinel/soc`).
+    - Supports `--fast-mode` (Tier 0 + 0.5 + 1), `--full-mode` (enabling Tier 2 LLM Judge), `--trust-proxy`, and full `--upstream` Reverse Proxy forwarding (`HTTPLib Client` for GET, `libcurl` with `Content-Type` preservation for POST).
+    - Added reference edge configurations (`edge/nginx_mirror.conf`) and experimental async gateway integration (`edge/bolt_gateway.ring` via `Bolt` + SSE alert stream).
+  - **Automated Verification & Live End-to-End Benchmarks (`examples/MadarSentinel/tests/`):**
+    - Offline verification suites: `test_tier0_tier1.ring` (5/5 passed), `test_sentinel_app.ring` (3/3 passed), `red_vs_blue_sim.ring` (5/5 passed), and `test_hardening.ring` (6/6 passed).
+    - Verified live end-to-end Reverse Proxy protection (`dummy_upstream.ring` on `:3000` behind `sentinel_server.ring` on `:8090`), `--full-mode` Tier 2 -> `oWorkingKB` learning promotion, and **10/10** parallel concurrent request stability.
 
 - **MadarSentinel Autonomous AI-Native API Firewall & Deception Gateway (`examples/MadarSentinel/`):**
   - **3-Tier Hybrid Inspection Pipeline (`sentinel_app.ring`):**
