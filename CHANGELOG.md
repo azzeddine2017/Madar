@@ -47,7 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **MadarAgent Web Studio (`examples/MadarAgent/`):**
   - Integrated `MadarOpt` DIOS tools (`opt_cutting_1d`, `opt_cutting_2d`, `opt_transport`, `opt_schedule`) into `MadarAgent` (`tools/opt_tools.ring`, `app.ring`).
   - Built modern RTL/LTR Glassmorphism Chat UI via `HTMLLib` (`web/agent_ui.ring`) with inline SVG 2D Nesting & Gantt visualizations, served by `HTTPLib` (`web/agent_server.ring`).
-  
+
 - **MadarSentinel Autonomous AI-Native API Firewall & Deception Gateway (`examples/MadarSentinel/`):**
   - **3-Tier Hybrid Inspection Pipeline (`sentinel_app.ring`):**
     - **Tier 0 (`core/behavioral_dataframe.ring`, `core/security_extractor.ring`)**: Sub-millisecond deterministic pre-filtering (`0.42–0.78 ms`) featuring independent `IP` and `session_id` sliding-window tracking (`RingTensor` Float32 mean/std burst & robotic cadence detection), bounded TTL IP banning (`nMaxBanCapSec = 300`, `nMaxBannedIPs = 4096`) with RFC 1918/loopback protection, recursive `%XX` URL hex decoding (`%09`/`%0A`/`%0D` whitespace normalization), standard/unpadded URL-safe Base64 extraction, and compiled PCRE2 (`ringregex`) rules covering SSRF, Path Traversal, SQLi, Command Injection, sensitive file probes (`/.env`, `/.git/`), and prompt override tokens.
