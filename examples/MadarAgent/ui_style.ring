@@ -43,115 +43,132 @@ C_BG_CYAN    = C_ESC + "[46m"
 C_BG_WHITE   = C_ESC + "[47m"
 
 # Global color toggle state
-if not isglobal(:lGlobalColorEnabled)
+if not isglobal(:lGlobalColorEnabled) {
 	lGlobalColorEnabled = true
-ok
+}
 
-func isColorEnabled
-	if sysget("NO_COLOR") != "" or sysget("TERM") = "dumb"
+func isColorEnabled() {
+	if sysget("NO_COLOR") != "" or sysget("TERM") = "dumb" {
 		return false
-	ok
-	if isglobal(:lGlobalColorEnabled)
+	}
+	if isglobal(:lGlobalColorEnabled) {
 		return lGlobalColorEnabled
-	ok
+	}
 	return true
+}
 
-func setColorEnabled lEnabled
+func setColorEnabled (lEnabled) {
 	lGlobalColorEnabled = lEnabled
+}
 
 # Apply ANSI style
-func uiStyle cText, cCode
-	if not isColorEnabled()
+func uiStyle(cText, cCode) {
+	if not isColorEnabled() {
 		return cText
-	ok
+	}
 	return cCode + cText + C_RESET
+}
 
 # --------------------------------------------------------------------
 # Semantic Color Helpers
 # --------------------------------------------------------------------
-func uiSuccess cText
+func uiSuccess(cText) {
 	return uiStyle(cText, C_BOLD + C_BGREEN)
+}
 
-func uiError cText
+func uiError(cText) {
 	return uiStyle(cText, C_BOLD + C_BRED)
+}
 
-func uiWarn cText
+func uiWarn(cText) {
 	return uiStyle(cText, C_BOLD + C_BYELLOW)
+}
 
-func uiInfo cText
+func uiInfo(cText) {
 	return uiStyle(cText, C_BCYAN)
+}
 
-func uiAccent cText
+func uiAccent(cText) {
 	return uiStyle(cText, C_BOLD + C_BMAGENTA)
+}
 
-func uiMuted cText
+func uiMuted(cText) {
 	return uiStyle(cText, C_BBLACK)
+}
 
-func uiHighlight cText
+func uiHighlight(cText) {
 	return uiStyle(cText, C_BOLD + C_BWHITE)
+}
 
-func uiBadge cText, cCode
+func uiBadge(cText, cCode) {
 	return uiStyle("[" + cText + "]", cCode)
+}
 
 # --------------------------------------------------------------------
 # AI Agent Specific UI Badges & Interactive Prompts
 # --------------------------------------------------------------------
 
 # User Input Prompt: ● User ›
-func uiUserPrompt
-	if not isColorEnabled() return "User > " ok
+func uiUserPrompt() {
+	if not isColorEnabled() {return "User > " }
 	return nl + C_BBLUE + C_BOLD + "● User" + C_RESET + " " + C_BBLACK + "› " + C_RESET
+}
 
 # Agent Response Header: ◆ MadarAgent ›
-func uiAgentPrompt cName
-	if cName = NULL or cName = "" cName = "MadarAgent" ok
-	if not isColorEnabled() return nl + "[" + cName + "]: " ok
+func uiAgentPrompt(cName) {
+	if cName = NULL or cName = "" { cName = "MadarAgent" }
+	if not isColorEnabled() { return nl + "[" + cName + "]: " }
 	return nl + C_BGREEN + C_BOLD + "◆ " + cName + C_RESET + " " + C_BBLACK + "› " + C_RESET
+}
 
 # Active Cognitive Skill Activation Notification
-func uiSkillBadge cSkillName
-	if not isColorEnabled() return "  [Skill Active: " + cSkillName + "]" ok
+func uiSkillBadge(cSkillName) {
+	if not isColorEnabled() { return "  [Skill Active: " + cSkillName + "]" }
 	return "  " + C_BMAGENTA + C_BOLD + "⚡ [Skill Activated: " + cSkillName + "]" + C_RESET
+}
 
 # Ground Truth Knowledge Retrieval Badge
-func uiRagBadge nCount
-	if not isColorEnabled() return "  [Knowledge Base: " + nCount + " chunks retrieved]" ok
+func uiRagBadge(nCount) {
+	if not isColorEnabled() { return "  [Knowledge Base: " + nCount + " chunks retrieved]" }
 	return "  " + C_BCYAN + C_BOLD + "🧠 [Knowledge Base: " + nCount + " chunks retrieved]" + C_RESET
+}
 
 # Tool Execution Notification Badge
-func uiToolCallBadge cToolName, cArgs
-	if not isColorEnabled() return "  [Tool Call: " + cToolName + "(" + cArgs + ")]" ok
+func uiToolCallBadge(cToolName, cArgs) {
+	if not isColorEnabled() { return "  [Tool Call: " + cToolName + "(" + cArgs + ")]" }
 	cStr = "  " + C_BYELLOW + C_BOLD + "⚙ [Tool: " + cToolName + "]" + C_RESET
-	if cArgs != ""
+	if cArgs != "" {
 		cStr += " " + C_BBLACK + "(" + cArgs + ")" + C_RESET
-	ok
+	}
 	return cStr
-
+}
 # Tool Observation Output Block
-func uiToolResultBlock cToolName, cResult
+func uiToolResultBlock(cToolName, cResult) {
 	cLinePrefix = C_BBLACK + "  │ " + C_RESET
 	cLines = split(cResult, nl)
 	cFormatted = "  " + C_BYELLOW + "╭─ [Output: " + cToolName + "]" + C_RESET + nl
-	for line in cLines
+	for line in cLines {
 		cFormatted += cLinePrefix + C_BCYAN + line + C_RESET + nl
-	next
+	}
 	cFormatted += "  " + C_BYELLOW + "╰──────────────────────────────────────" + C_RESET
 	return cFormatted
-
+}
 # --------------------------------------------------------------------
 # Decorative Banners & Cards
 # --------------------------------------------------------------------
-func uiBanner cTitle, cSubtitle
+func uiBanner(cTitle, cSubtitle) {
 	cBorder = "────────────────────────────────────────────────────────────────────"
 	? C_BCYAN + "╭" + cBorder + "╮" + C_RESET
 	? C_BCYAN + "│" + C_RESET + "  " + C_BOLD + C_BWHITE + cTitle + C_RESET
-	if cSubtitle != ""
+	if cSubtitle != "" {
 		? C_BCYAN + "│" + C_RESET + "  " + C_BBLACK + cSubtitle + C_RESET
-	ok
+	}
 	? C_BCYAN + "╰" + cBorder + "╯" + C_RESET
+}
 
-func uiDivider
+func uiDivider() {
 	? C_BBLACK + "────────────────────────────────────────────────────────────────────" + C_RESET
-
-func uiSectionHeader cTitle
+}
+func uiSectionHeader(cTitle) {
 	? nl + C_BMAGENTA + C_BOLD + "## " + cTitle + C_RESET + nl
+}

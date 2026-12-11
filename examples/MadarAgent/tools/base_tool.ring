@@ -88,12 +88,12 @@ class ToolRegistry
 		ok
 
 		# Safe execution boundary
-		try
+		try {
 			cResult = oTool.execute(aArgs)
 			return "" + cResult
 		catch
 			return f"Error executing tool '{cName}': {cCatchError}"
-		done
+		}
 
 	async func executeAsync(cName, aArgs)
 		oTool = getTool(cName)
@@ -101,12 +101,12 @@ class ToolRegistry
 			return f"Error: Tool '{cName}' is not registered in ToolRegistry."
 		ok
 
-		try
+		try {
 			cResult = await oTool.executeAsync(aArgs)
 			return "" + cResult
 		catch
 			return f"Error executing tool '{cName}': {cCatchError}"
-		done
+		}
 
 	func buildSchemaPrompt(cFormat = "xml", aFilterNames = [])
 		if len(aTools) = 0 return "" ok

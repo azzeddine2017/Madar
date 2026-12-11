@@ -37,12 +37,12 @@ class TwoTierMemory
 		cWorkingKbPath = cWorkingPath
 
 		nDim = 1024
-		try
+		try {
 			if isAttribute(oModel, "nDim")
 				nDim = oModel.nDim
 			ok
 		catch
-		done
+		}
 
 		oBaseKB    = new MadarVectorDB(nDim, cBaseKbPath)
 		oWorkingKB = new MadarVectorDB(nDim, cWorkingKbPath)

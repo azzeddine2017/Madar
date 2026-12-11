@@ -56,13 +56,13 @@ class CalcTool from AgentTool
 			return f"Error: Expression '{cExpr}' contains invalid characters for calc."
 		ok
 
-		try
+		try {
 			nRes = 0
 			eval("nRes = " + cExpr)
 			return f"Result: {cExpr} = {nRes}"
 		catch
 			return f"Calculation Error: {cCatchError}"
-		done
+		}
 
 # --------------------------------------------------------------------
 # 2. RingRunTool: Execute Ring Code Live and Return Real Output

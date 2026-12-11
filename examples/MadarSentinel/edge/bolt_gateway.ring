@@ -50,7 +50,7 @@ new Bolt() {
             '","path":"' + oSanitizer.safeToJSON(cUri) +
             '","payload":"' + oSanitizer.safeToJSON(cPayload) + '"}'
 
-        try
+        try {
             oCli = new Client(cSentinelTarget)
             oCli.set_bearer_token_auth(cSentinelSecret)
             oRes = oCli.post_2("/api/inspect", cReqJSON, len(cReqJSON), "application/json")
@@ -69,7 +69,7 @@ new Bolt() {
             }
         catch
             ? "[Bolt -> Sentinel Error] " + cCatchError
-        done
+        }
     })
 
     @get("/health", func {

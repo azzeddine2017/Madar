@@ -100,7 +100,7 @@ func handleStatus()
     ], 200)
 
 func handleChat()
-    try
+    try {
         cBody = trim(oServer.request().body())
         aReq = json2list(cBody)
         cMsg = "" + optToolJsonGet(aReq, "message", "")
@@ -210,7 +210,7 @@ func handleChat()
     catch
         ? "[MadarAgent Web Error] " + cCatchError
         sendAgentJSON([:status = "error", :reply = "خطأ في المعالجة: " + cCatchError], 500)
-    end
+    }
 
 func parseAtToolCall(cText)
     nParen = substr(cText, "(")

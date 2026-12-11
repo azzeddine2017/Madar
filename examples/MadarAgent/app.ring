@@ -48,7 +48,7 @@ class AgentApp
 	nMaxGenTokens    = 1500
 	bRunning         = true
 
-	func init(aArgs = [])
+	func init(aArgs = []){
 		uiBanner("MadarAgent - Autonomous Multi-Modal AI Agent", "High-Precision Ring 1.27 Cognitive Architecture")
 
 		# 1. Configuration & Discovery
@@ -63,16 +63,16 @@ class AgentApp
 		nMaxContext = oConfig.nMaxContext
 		nMaxGenTokens = oConfig.nMaxGenTokens
 
-		if oConfig.cModelPath = ""
+		if oConfig.cModelPath = "" {
 			? uiError("  [Error] No suitable LLM model (.gguf) found. Please place a model in models/ folder.")
 			bRunning = false
 			return self
-		ok
+		}
 
 		? uiInfo(f"  [LLM Model]       {oConfig.cModelPath}")
-		if oConfig.cEmbeddingPath != ""
+		if oConfig.cEmbeddingPath != "" {
 			? uiInfo(f"  [Embedding Model] {oConfig.cEmbeddingPath}")
-		ok
+		}
 
 		# 2. Setup Cognitive Skill Manager
 		setupSkills()
@@ -97,8 +97,9 @@ class AgentApp
 		? uiSuccess("  [Agent State]     Ready for interaction.")
 		uiDivider()
 		return self
+	}
 
-	func setupTools()
+	func setupTools(){
 		oRegistry = new ToolRegistry
 		oRegistry.register(new TimeTool())
 		oRegistry.register(new ListFilesTool())
@@ -113,54 +114,60 @@ class AgentApp
 		oRegistry.register(new OptTransportTool())
 		oRegistry.register(new OptScheduleTool())
 		? uiInfo(f"  [Tools]           Loaded {oRegistry.count()} active tools.")
+	}
 
-	func setupSkills()
+	func setupSkills(){
 		oSkillManager = new SkillManager(oConfig.cSkillsDir)
 		nCount = oSkillManager.loadSkillsFromFolder()
 		? uiInfo(f"  [Skills]          Loaded {nCount} specialized cognitive skills from '{oConfig.cSkillsDir}'.")
+	}
 
-	func initModels()
+	func initModels(){
 		? uiInfo("  [Loading Models]...")
 		# Load Primary LLM using library factory
 		oModel = model_open(oConfig.cModelPath)
 		oModel.setTemperature(nTemperature)
-		if bGPU
+		if bGPU {
 			oModel.setGPU(1)
-		ok
+		}
 
 		# Load Dedicated Embedding Model if available
-		if oConfig.cEmbeddingPath != ""
-			try
+		if oConfig.cEmbeddingPath != "" {
+			try {
 				oEmbeddingModel = new BgeModel(oConfig.cEmbeddingPath)
-				if bGPU
+				if bGPU {
 					oEmbeddingModel.setGPU(1)
-				ok
+				}
 			catch
 				? uiWarn("  [Embedding Warning] Could not load BGE-M3, falling back to LLM hidden states.")
 				oEmbeddingModel = oModel
-			done
+			}
 		else
 			oEmbeddingModel = oModel
-		ok
+		}
+	}
 
-	func setupMemory()
+	func setupMemory(){
 		oMemory = new TwoTierMemory(oEmbeddingModel, oConfig.cBaseKbPath, oConfig.cWorkingKbPath)
-
-	func setupIntents()
+	}
+	
+	func setupIntents(){
 		oIntentRegistry = new IntentRegistry()
 		oEntityExtractor = new EntityExtractor
 		oSemanticRouter = new SemanticRouter(oEmbeddingModel, oIntentRegistry, oConfig.cIntentCachePath, oConfig.nIntentThreshold)
 		? uiInfo(f"  [Intents Router]  Active with {len(oIntentRegistry.aIntents)} intent archetypes (BGE-M3 + PCRE2).")
+	}
 
-	func estimateTokenCount()
+	func estimateTokenCount(){
 		nChars = 0
-		for m in aHistory
+		for m in aHistory {
 			nChars += len(m["content"])
-		next
+		}
 		return ceil(nChars / 3.5)
+	}
 
 	# Build Scoped & Ephemeral Prompt based on Detected Intent
-	async func buildScopedPrompt(cUserInput, oIntent = NULL)
+	async func buildScopedPrompt(cUserInput, oIntent = NULL) {
 		# 1. Compact Base System Persona
 		cSystemPrompt = "You are MadarAgent, a precise, intelligent, and autonomous AI assistant." + nl +
 			"Always be helpful, concise, technically rigorous, and speak fluent Arabic and English as requested." + nl
@@ -170,95 +177,96 @@ class AgentApp
 		aAllowedTools = []
 		bNeedsRag = false
 
-		if oIntent != NULL
+		if oIntent != NULL {
 			cTargetSkill = oIntent.cSkillName
 			aAllowedTools = oIntent.aScopedTools
 			bNeedsRag = oIntent.bNeedsRag
-		ok
+		}
 
 		# Apply skill instructions
-		if cTargetSkill != ""
+		if cTargetSkill != "" {
 			oSkill = oSkillManager.getSkill(cTargetSkill)
-			if oSkill != NULL
+			if oSkill != NULL {
 				? uiSkillBadge(oSkill.cName)
 				cSystemPrompt += nl + "# Active Skill: " + oSkill.cName + nl + oSkill.getPromptOverlay() + nl
 				# If intent did not specify tools, inherit from skill
-				if len(aAllowedTools) = 0 and len(oSkill.getTools()) > 0
+				if len(aAllowedTools) = 0 and len(oSkill.getTools()) > 0 {
 					aAllowedTools = oSkill.getTools()
-				ok
-			ok
-		ok
+				}
+			}
+		}
 
 		# 3. Inject only the scoped tools for this intent
-		if len(aAllowedTools) > 0
+		if len(aAllowedTools) > 0 {
 			cToolSchema = oRegistry.buildSchemaPrompt("xml", aAllowedTools)
-			if cToolSchema != ""
+			if cToolSchema != "" {
 				cSystemPrompt += nl + cToolSchema + nl
-			ok
-		ok
+			}
+		}
 
 		# 4. Ephemeral RAG Retrieval (Targeted knowledge chunk)
 		cRagContext = ""
-		if bNeedsRag and nRagTopK > 0
+		if bNeedsRag and nRagTopK > 0 {
 			t_rag0 = clock()
 			aRetrieved = await oMemory.searchAsync(cUserInput, nRagTopK)
 			nRagDuration = (clock() - t_rag0) / clockspersecond()
-			if len(aRetrieved) > 0
+			if len(aRetrieved) > 0 {
 				? uiRagBadge(len(aRetrieved))
-				if bDebug
+				if bDebug {
 					? uiMuted(f"    (RAG Search took {round(nRagDuration, 3)}s)")
-				ok
+				}
 				aDocTexts = []
-				for item in aRetrieved
+				for item in aRetrieved {
 
 					aDocTexts + item[2]
-				next
+				}
 
 				# Mitigate 'Lost in the Middle': place Rank 1 right adjacent to the user query
 				aArranged = oContextManager.arrangeContext(aDocTexts)
 
-				for i = 1 to len(aArranged)
+				for i = 1 to len(aArranged) {
 					cRagContext += f"--- [Knowledge Reference #{i}] ---" + nl + aArranged[i] + nl
-				next
+				}
 
 
-			ok
-		ok
+			}
+		}
 
 		# 5. Build ChatML formatted prompt
 		cPrompt = "<|im_start|>system" + nl + cSystemPrompt + "<|im_end|>" + nl
 
 		# Sliding Window Conversation History
 		nStartHist = 1
-		if bUseSlidingWindow and len(aHistory) > (nHistoryWindow * 2)
+		if bUseSlidingWindow and len(aHistory) > (nHistoryWindow * 2) {
 			nStartHist = len(aHistory) - (nHistoryWindow * 2) + 1
-		ok
-		for i = nStartHist to len(aHistory)
+		}
+		for i = nStartHist to len(aHistory) {
 			m = aHistory[i]
 			cPrompt += f"<|im_start|>{m['role']}" + nl + m["content"] + "<|im_end|>" + nl
-		next
+		}
 
 		# Append Ephemeral RAG strictly into Current User Turn (Never saved in history)
 		cUserContent = cUserInput
-		if cRagContext != ""
+		if cRagContext != "" {
 			cUserContent = "# Reference Guidance (Ground Truth):" + nl + cRagContext + nl +
 				"User Question: " + cUserInput
-		ok
+		}
 
 		cPrompt += "<|im_start|>user" + nl + cUserContent + "<|im_end|>" + nl
 		cPrompt += "<|im_start|>assistant" + nl
 		// ? uiSuccess(cPrompt) 
 		return cPrompt
-
-	async func processTurn(cUserInput)
+	}
+	
+	async func processTurn(cUserInput){
 		cUserInput = trim(cUserInput)
 		if cUserInput = "" return ok
 
 		# 1. Fast Slash Commands
-		if oRouter.isCommand(cUserInput)
+		if oRouter.isCommand(cUserInput) {
 			oRouter.route(cUserInput)
 			return
-		ok
+		}
 
 		# 2. Semantic Intent Classification via BGE-M3 (< 40ms)
 		t_intent0 = clock()
@@ -266,32 +274,32 @@ class AgentApp
 		nIntentSec = (clock() - t_intent0) / clockspersecond()
 
 		oIntent = NULL
-		if aRoute != NULL
+		if aRoute != NULL {
 			oIntent = aRoute[1]
 			fScore  = aRoute[2]
 			cTrig   = aRoute[3]
-			if bDebug
+			if bDebug {
 				? uiInfo(f"  🎯 [Intent: {oIntent.cName} ({oIntent.cType}) | Match: '{cTrig}' | Score: {round(fScore, 2)} | {round(nIntentSec * 1000, 1)}ms]")
-			ok
+			}
 
 			# -------------------------------------------------------------
 			# Path 1: Instant Zero-LLM Direct Response
 			# -------------------------------------------------------------
-			if oIntent.cType = "direct_response"
+			if oIntent.cType = "direct_response" {
 				see uiAgentPrompt("MadarAgent")
 				? oIntent.cResponse
 				aHistory + [:role = "user", :content = cUserInput]
 				aHistory + [:role = "assistant", :content = oIntent.cResponse]
 				return
-			ok
+			}
 
 			# -------------------------------------------------------------
 			# Path 2: Instant Zero-LLM Direct Tool Execution
 			# -------------------------------------------------------------
-			if oIntent.cType = "direct_tool"
-				if oIntent.cToolName = "calc"
+			if oIntent.cType = "direct_tool" {
+				if oIntent.cToolName = "calc" {
 					cExpr = oEntityExtractor.extractMathExpression(cUserInput)
-					if cExpr != ""
+					if cExpr != "" {
 						? uiToolCallBadge("calc", cExpr)
 						cRes = await oRegistry.executeAsync("calc", [cExpr])
 						? uiToolResultBlock("calc", cRes)
@@ -301,10 +309,10 @@ class AgentApp
 						aHistory + [:role = "user", :content = cUserInput]
 						aHistory + [:role = "assistant", :content = cDirectResp]
 						return
-					ok
-				ok
-			ok
-		ok
+					}
+				}
+			}
+		}
 
 		# -----------------------------------------------------------------
 		# Path 3: Scoped LLM Execution (Lightweight Focused Prompt)
@@ -313,17 +321,17 @@ class AgentApp
 		nPromptChars = len(cPrompt)
 		nEstPromptTokens = ceil(nPromptChars / 3.5)
 
-		if bDebug
+		if bDebug {
 			? uiMuted(f"  [Evaluating Scoped Prompt: ~{nEstPromptTokens} tokens ({nPromptChars} chars)...]")
-		ok
+		}
 
 		t_prefill0 = clock()
 		nPromptTokens = oModel.prefill(cPrompt, nMaxGenTokens)
 		nPrefillSec = (clock() - t_prefill0) / clockspersecond()
 
-		if bDebug
+		if bDebug {
 			? uiMuted(f"  [Prefill Finished in {round(nPrefillSec, 2)}s ({nPromptTokens} tokens | {round(nPromptTokens / (nPrefillSec + 0.001), 1)} tok/s)]")
-		ok
+		}
 
 		see uiAgentPrompt("MadarAgent")
 		t_gen0 = clock()
@@ -332,63 +340,63 @@ class AgentApp
 		bCancelled = false
 		while oModel.hasMore()
 			# Non-blocking cancellation check (Esc = 27, Ctrl+C = 3)
-			if checkkey()
+			if checkkey() {
 				nKey = getkey()
-				if nKey = 27 or nKey = 3
+				if nKey = 27 or nKey = 3 {
 					bCancelled = true
 					? nl + uiWarn("  ✋ [Generation Cancelled by User (Esc)]")
 					exit
-				ok
-			ok
+				}
+			}
 			cChunk = oModel.step()
-			if cChunk != ""
+			if cChunk != "" {
 				see cChunk
 				cResponse += cChunk
 				nGenTokens++
-			ok
+			}
 		end
 		see nl
 		nGenSec = (clock() - t_gen0) / clockspersecond()
 		fTokPerSec = 0.0
-		if nGenSec > 0 fTokPerSec = nGenTokens / nGenSec ok
+		if nGenSec > 0 {fTokPerSec = nGenTokens / nGenSec} 
 
-		if bDebug
+		if bDebug {
 			uiDivider()
 			? uiInfo("  ⏱ [Performance Profiler]")
 			? "    ├─ " + uiMuted("Prompt Processing (Prefill): ") + f"{round(nPrefillSec, 2)}s ({nPromptTokens} tokens, {round(nPromptTokens / (nPrefillSec + 0.001), 1)} tok/s)"
 			cStatusStr = ""
-			if bCancelled cStatusStr = " " + uiWarn("[Cancelled]") ok
+			if bCancelled {cStatusStr = " " + uiWarn("[Cancelled]")}
 			? "    └─ " + uiMuted("Generation Stream:           ") + f"{round(nGenSec, 2)}s ({nGenTokens} tokens, {round(fTokPerSec, 1)} tok/s)" + cStatusStr
 			uiDivider()
-		ok
+		}
         
 		# On cancellation, safely preserve session history and skip accidental tool execution
-		if bCancelled
-			if cResponse != ""
+		if bCancelled {
+			if cResponse != "" {
 				aHistory + [:role = "user", :content = cUserInput]
 				aHistory + [:role = "assistant", :content = cResponse + " [Cancelled]"]
-			ok
+			}
 			return
-		ok
+		}
 
 		# Check for Tool Calls
-		if oToolCaller.hasToolCall(cResponse)
+		if oToolCaller.hasToolCall(cResponse) {
 			aCalls = oToolCaller.extractToolCalls(cResponse)
-			if len(aCalls) > 0
+			if len(aCalls) > 0 {
 				? ""
 				cToolOutput = ""
-				for callItem in aCalls
+				for callItem in aCalls {
 					cToolName = callItem[1]
 					aArgs     = callItem[2]
 					cArgsStr  = ""
-					for a in aArgs cArgsStr += "" + a + ", " next
-					if len(cArgsStr) > 2 cArgsStr = left(cArgsStr, len(cArgsStr) - 2) ok
+					for a in aArgs { cArgsStr += "" + a + ", " }
+					if len(cArgsStr) > 2 {cArgsStr = left(cArgsStr, len(cArgsStr) - 2) }
 
 					? uiToolCallBadge(cToolName, cArgsStr)
 					cRes = await oRegistry.executeAsync(cToolName, aArgs)
 					? uiToolResultBlock(cToolName, cRes)
 					cToolOutput += f"<tool_response name='{cToolName}'>" + nl + cRes + nl + "</tool_response>" + nl
-				next
+				}
 
 				# Feed tool results back into model for final synthesis
 				cSynthesisPrompt = cPrompt + cResponse + "<|im_end|>" + nl +
@@ -402,52 +410,53 @@ class AgentApp
 				cFinal = oModel.generateStream(cSynthesisPrompt, nMaxGenTokens)
 				see nl
 				cResponse = cResponse + nl + cToolOutput + nl + cFinal
-			ok
-		ok
+			}
+		}
 
 		# Update Clean Conversation History (Without ephemeral RAG bloat)
 		aHistory + [:role = "user", :content = cUserInput]
 		aHistory + [:role = "assistant", :content = cResponse]
+	}
 
-	func askWebTurn(cUserInput)
+	func askWebTurn(cUserInput) {
 		cUserInput = trim(cUserInput)
-		if cUserInput = ""
+		if cUserInput = "" {
 			return [:reply = "", :tool_used = "", :tool_result = []]
-		ok
+		}
 
 		# 0. Fast Arithmetic Guard (before SemanticRouter so "احسب 5*5*8" never misroutes)
 		cExprPre = oEntityExtractor.extractMathExpression(cUserInput)
-		if cExprPre != "" and (substr(cExprPre, "*") > 0 or substr(cExprPre, "+") > 0 or substr(cExprPre, "-") > 0 or substr(cExprPre, "/") > 0)
+		if cExprPre != "" and (substr(cExprPre, "*") > 0 or substr(cExprPre, "+") > 0 or substr(cExprPre, "-") > 0 or substr(cExprPre, "/") > 0) {
 			cRes = oRegistry.execute("calc", [cExprPre])
 			cDirectResp = f"الناتج الحسابي لـ ({cExprPre}) هو: {cRes}"
 			aHistory + [:role = "user", :content = cUserInput]
 			aHistory + [:role = "assistant", :content = cDirectResp]
 			return [:reply = cDirectResp, :tool_used = "calc", :tool_result = [:expr = cExprPre, :result = cRes]]
-		ok
+		}
 
 		# 1. Semantic Intent Classification via BGE-M3
 		aRoute = oSemanticRouter.route(cUserInput)
 		oIntent = NULL
 		bIsActionOrCode = (substr(cUserInput, "اكتب") > 0 or substr(cUserInput, "دالة") > 0 or substr(cUserInput, "كود") > 0 or substr(cUserInput, "مثال") > 0 or substr(cUserInput, "اشرح") > 0 or substr(lower(cUserInput), "write") > 0 or substr(lower(cUserInput), "function") > 0 or substr(lower(cUserInput), "code") > 0 or substr(lower(cUserInput), "example") > 0)
-		if aRoute != NULL
+		if aRoute != NULL {
 			oIntent = aRoute[1]
 			fScore  = aRoute[2]
-			if oIntent.cType = "direct_response" and fScore >= 0.72 and !bIsActionOrCode
+			if oIntent.cType = "direct_response" and fScore >= 0.72 and !bIsActionOrCode {
 				aHistory + [:role = "user", :content = cUserInput]
 				aHistory + [:role = "assistant", :content = oIntent.cResponse]
 				return [:reply = oIntent.cResponse, :tool_used = "", :tool_result = []]
-			ok
-			if oIntent.cType = "direct_tool" and oIntent.cToolName = "calc" and fScore >= 0.65
+			}
+			if oIntent.cType = "direct_tool" and oIntent.cToolName = "calc" and fScore >= 0.65 {
 				cExpr = oEntityExtractor.extractMathExpression(cUserInput)
-				if cExpr != ""
+				if cExpr != "" {
 					cRes = oRegistry.execute("calc", [cExpr])
 					cDirectResp = f"الناتج الحسابي لـ ({cExpr}) هو: {cRes}"
 					aHistory + [:role = "user", :content = cUserInput]
 					aHistory + [:role = "assistant", :content = cDirectResp]
 					return [:reply = cDirectResp, :tool_used = "calc", :tool_result = [:expr = cExpr, :result = cRes]]
-				ok
-			ok
-		ok
+				}
+			}
+		}
 
 		# 2. Scoped Prompt & LLM Generation
 		cPrompt = buildScopedPrompt(cUserInput, oIntent)
@@ -455,37 +464,37 @@ class AgentApp
 		cResponse = ""
 		while oModel.hasMore()
 			cChunk = oModel.step()
-			if cChunk != ""
+			if cChunk != "" {
 				cResponse += cChunk
-			ok
+			}
 		end
 
 		cLastTool = ""
 		aLastResult = []
 
 		# 3. Tool Calling & Synthesis
-		if oToolCaller.hasToolCall(cResponse)
+		if oToolCaller.hasToolCall(cResponse) {
 			aCalls = oToolCaller.extractToolCalls(cResponse)
-			if len(aCalls) > 0
+			if len(aCalls) > 0 {
 				cToolOutput = ""
-				for callItem in aCalls
+				for callItem in aCalls {
 					cToolName = callItem[1]
 					aArgs     = callItem[2]
 					cRes = oRegistry.execute(cToolName, aArgs)
 					cLastTool = cToolName
 					aLastResult = [:raw = cRes]
-					if left(trim(cRes), 1) = "{" or left(trim(cRes), 1) = "["
-						try
+					if left(trim(cRes), 1) = "{" or left(trim(cRes), 1) = "[" {
+						try {
 							aParsed = json2list(cRes)
-							if isList(aParsed)
+							if isList(aParsed) {
 								aLastResult = aParsed
-							ok
+							}
 						catch
 							aLastResult = [:raw = cRes]
-						done
-					ok
+						}
+					}
 					cToolOutput += f"<tool_response name='{cToolName}'>" + nl + cRes + nl + "</tool_response>" + nl
-				next
+				}
 
 				cSynthesisPrompt = cPrompt + cResponse + "<|im_end|>" + nl +
 					"<|im_start|>user" + nl +
@@ -496,8 +505,8 @@ class AgentApp
 
 				cFinal = oModel.generateStream(cSynthesisPrompt, nMaxGenTokens)
 				cResponse = cFinal
-			ok
-		ok
+			}
+		}
 
 		aHistory + [:role = "user", :content = cUserInput]
 		aHistory + [:role = "assistant", :content = cResponse]
@@ -507,9 +516,10 @@ class AgentApp
 			:tool_used   = cLastTool,
 			:tool_result = aLastResult
 		]
+	}
 
-	func run()
-		if !bRunning return ok
+	func run(){
+		if !bRunning {return}
 
 		? uiHighlight("MadarAgent Terminal Interface. Type your prompt, /help for commands, 'exit' to quit. [Press Esc to cancel generation]") + nl
 
@@ -518,14 +528,15 @@ class AgentApp
 			give cInput
 			cInput = trim(cInput)
 
-			if cInput = "" loop ok
+			if cInput = "" { loop }
 
 			cLower = lower(cInput)
-			if cLower = "exit" or cLower = "quit" or cLower = "bye" or cLower = "وداعا" or cLower = "خروج"
+			if cLower = "exit" or cLower = "quit" or cLower = "bye" or cLower = "وداعا" or cLower = "خروج" {
 				? nl + uiSuccess("Farewell from MadarAgent! Goodbye.")
 				bRunning = false
 				exit
-			ok
+			}
 
 			await processTurn(cInput)
 		end
+	}

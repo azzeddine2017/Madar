@@ -37,7 +37,7 @@ class OptCutting1DTool from AgentTool
         return self
 
     func execute(aArgs)
-        try
+        try {
             nStock  = 0.0 + aArgs[1]
             nKerf   = 0.0 + aArgs[2]
             aDemRaw = optToolParseArray(aArgs[3])
@@ -48,7 +48,7 @@ class OptCutting1DTool from AgentTool
             return list2json(aSol)
         catch
             return list2json([:status = "ERROR", :message = cCatchError])
-        end
+        }
 
 class OptCutting2DTool from AgentTool
     func init()
@@ -63,7 +63,7 @@ class OptCutting2DTool from AgentTool
         return self
 
     func execute(aArgs)
-        try
+        try {
             nW = 0.0 + aArgs[1]
             nH = 0.0 + aArgs[2]
             nK = 0.0 + aArgs[3]
@@ -85,7 +85,7 @@ class OptCutting2DTool from AgentTool
             return list2json(aSol)
         catch
             return list2json([:status = "ERROR", :message = cCatchError])
-        end
+        }
 
 class OptTransportTool from AgentTool
     func init()
@@ -99,7 +99,7 @@ class OptTransportTool from AgentTool
         return self
 
     func execute(aArgs)
-        try
+        try {
             aSrcRaw = optToolParseArray(aArgs[1])
             aDstRaw = optToolParseArray(aArgs[2])
             aCosts  = optToolParseArray(aArgs[3])
@@ -118,7 +118,7 @@ class OptTransportTool from AgentTool
             return list2json(aSol)
         catch
             return list2json([:status = "ERROR", :message = cCatchError])
-        end
+        }
 
 class OptScheduleTool from AgentTool
     func init()
@@ -132,7 +132,7 @@ class OptScheduleTool from AgentTool
         return self
 
     func execute(aArgs)
-        try
+        try {
             nHor = 0 + aArgs[1]
             nCap = 0 + aArgs[2]
             aRaw = optToolParseArray(aArgs[3])
@@ -156,4 +156,4 @@ class OptScheduleTool from AgentTool
             return list2json(aSol)
         catch
             return list2json([:status = "ERROR", :message = cCatchError])
-        end
+        }

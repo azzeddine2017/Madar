@@ -30,12 +30,12 @@ class SemanticRouter
 		cCachePath = cCache
 
 		nDim = 1024
-		try
+		try {
 			if isAttribute(oModel, "nDim")
 				nDim = oModel.nDim
 			ok
 		catch
-		done
+		}
 
 		oStore = new MadarVectorDB(nDim, cCachePath)
 		initRouter()

@@ -5,6 +5,7 @@
 
 load "app.ring"
 
-func main
+func main{
 	oApp = new AgentApp(sysargv)
 	oApp.run()
+}
