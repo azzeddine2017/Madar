@@ -5,11 +5,11 @@
 *              and reports detection accuracy and average latency.
 */
 
-load "..\core\sanitizer.ring"
-load "..\core\security_extractor.ring"
-load "..\core\behavioral_dataframe.ring"
-load "..\core\threat_radar.ring"
-load "..\core\tarpit_engine.ring"
+load "../core/sanitizer.ring"
+load "../core/security_extractor.ring"
+load "../core/behavioral_dataframe.ring"
+load "../core/threat_radar.ring"
+load "../core/tarpit_engine.ring"
 
 func main() {
     oSan  = new SentinelSanitizer()

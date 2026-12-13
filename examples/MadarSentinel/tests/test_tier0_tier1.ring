@@ -3,10 +3,10 @@
 * Description: Offline precision & latency benchmark for Tier 0 and Tier 1.
 */
 
-load "..\core\sanitizer.ring"
-load "..\core\security_extractor.ring"
-load "..\core\behavioral_dataframe.ring"
-load "..\core\threat_radar.ring"
+load "../core/sanitizer.ring"
+load "../core/security_extractor.ring"
+load "../core/behavioral_dataframe.ring"
+load "../core/threat_radar.ring"
 
 func main() {
     nPassed = 0
