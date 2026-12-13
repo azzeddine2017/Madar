@@ -58,6 +58,22 @@ if [ -d "$MADAR_ROOT/extensions/ringcjson" ]; then
     fi
 fi
 
+if [ -d "$MADAR_ROOT/extensions/ringregex" ]; then
+    echo "  - Building ringregex (PCRE2)..."
+    (cd "$MADAR_ROOT/extensions/ringregex" && bash buildgcc.sh || true)
+    if [ -f "$MADAR_ROOT/lib/libring_regex.so" ]; then
+        cp -f "$MADAR_ROOT/lib/libring_regex.so" "$MADAR_ROOT/bin/libring_regex.so" 2>/dev/null || true
+    fi
+fi
+
+if [ -d "$MADAR_ROOT/extensions/ringhttplib" ]; then
+    echo "  - Building ringhttplib..."
+    (cd "$MADAR_ROOT/extensions/ringhttplib" && bash buildgcc.sh || true)
+    if [ -f "$MADAR_ROOT/lib/libring_httplib.so" ]; then
+        cp -f "$MADAR_ROOT/lib/libring_httplib.so" "$MADAR_ROOT/bin/libring_httplib.so" 2>/dev/null || true
+    fi
+fi
+
 # Ensure standard library case-compatibility symlinks on Linux
 if [ -d "$MADAR_ROOT/bin/load" ]; then
     (cd "$MADAR_ROOT/bin/load" && ln -sf stdlibcore.ring stdlibCore.ring 2>/dev/null || true)
