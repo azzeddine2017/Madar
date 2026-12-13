@@ -1,0 +1,77 @@
+name: Madar C/C++ Sanitizers (ASan + UBSan) 
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  sanitize-linux:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Madar
+        uses: actions/checkout@v4
+
+      - name: Install Build Dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            build-essential \
+            g++ \
+            ocl-icd-opencl-dev \
+            curl \
+            libcurl4-openssl-dev \
+            poppler-utils
+
+      - name: Setup Sanitizer Compiler Wrappers
+        run: |
+          mkdir -p /tmp/san_bin
+
+          cat << 'EOF' > /tmp/san_bin/gcc
+          #!/usr/bin/env bash
+          case "$*" in
+            *--version*|*-dumpversion*|*-print-*) exec /usr/bin/gcc "$@" ;;
+          esac
+          exec /usr/bin/gcc "$@" -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=null
+          EOF
+
+          cat << 'EOF' > /tmp/san_bin/g++
+          #!/usr/bin/env bash
+          case "$*" in
+            *--version*|*-dumpversion*|*-print-*) exec /usr/bin/g++ "$@" ;;
+          esac
+          exec /usr/bin/g++ "$@" -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=null
+          EOF
+
+          chmod +x /tmp/san_bin/gcc /tmp/san_bin/g++
+
+      - name: Build Madar & Extensions with ASan + UBSan
+        env:
+          PATH: "/tmp/san_bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+          CC: "/tmp/san_bin/gcc"
+          CXX: "/tmp/san_bin/g++"
+        run: |
+          bash tools/build_linux.sh
+          echo "--- Built Libraries ---"
+          ls -la lib/ bin/
+
+      - name: Run Test Suite (Buffer Overflow / UAF / UB Check)
+        env:
+          LD_LIBRARY_PATH: "${{ github.workspace }}/lib:${{ github.workspace }}/bin"
+          ASAN_OPTIONS: "detect_leaks=0:abort_on_error=1:print_stacktrace=1"
+          UBSAN_OPTIONS: "print_stacktrace=1:halt_on_error=0"
+        run: |
+          bin/ring --sysinfo
+          bash tests/run_all.sh
+
+      - name: Run LeakSanitizer Check (Memory Leaks Report)
+        if: always()
+        continue-on-error: true
+        env:
+          LD_LIBRARY_PATH: "${{ github.workspace }}/lib:${{ github.workspace }}/bin"
+          ASAN_OPTIONS: "detect_leaks=1:print_stacktrace=1"
+        run: |
+          bash tests/run_all.sh
