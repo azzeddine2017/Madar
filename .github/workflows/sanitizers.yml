@@ -24,7 +24,8 @@ jobs:
             ocl-icd-opencl-dev \
             curl \
             libcurl4-openssl-dev \
-            poppler-utils
+            poppler-utils \
+            libpcre2-dev
 
       - name: Setup Sanitizer Compiler Wrappers
         run: |
