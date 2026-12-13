@@ -54,10 +54,10 @@ for i = 1 to nPad {
   - Bytes 1..31: 0x55 (0b01010101 = all zeros)
   - Trailing 32 bytes: scale tail = 1.0 (float32)
 */
-cByte0 = char(134) /* 0x86 */
+cByte0 = left(int2bytes(134), 1) /* Raw 0x86 byte (avoids Madar UTF-8 char() encoding >= 128) */
 cRestBytes = ""
 for i = 1 to 31 {
-	cRestBytes += char(85) /* 0x55 */
+	cRestBytes += char(85) /* 0x55 (ASCII < 128, 1 raw byte) */
 }
 cTrailing = float2bytes(1.0)
 for i = 1 to 28 {

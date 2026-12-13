@@ -62,7 +62,7 @@ if [ -d "$MADAR_ROOT/extensions/ringregex/build" ]; then
     echo "  - Building ringregex (PCRE2)..."
     (cd "$MADAR_ROOT/extensions/ringregex/build" && bash buildgcc.sh || true)
     if [ -f "$MADAR_ROOT/lib/libring_regex.so" ]; then
-        cp -f "$MADAR_ROOT/lib/libring_regex.so" "$MADAR_ROOT/bin/libring_regex.so" 2>/dev/null || true
+        cp -f "$MADAR_ROOT/lib/libring_regex.so" "$MADAR_ROOT/bin/libringregex.so" 2>/dev/null || true
     fi
 fi
 
@@ -92,6 +92,10 @@ if [ -f "$MADAR_ROOT/bin/ring" ]; then
     if [ -f "$MADAR_ROOT/lib/libring_tensor.so" ]; then
         echo "  [OK] Verifying RingTensor execution:"
         "$MADAR_ROOT/bin/ring" -e 'load "ringtensor.ring" see "  => RingTensor successfully loaded and verified!" + nl' || true
+    fi
+    if [ -f "$MADAR_ROOT/lib/libringregex.so" ]; then
+        echo "  [OK] Verifying RingRegex execution:"
+        "$MADAR_ROOT/bin/ring" -e 'load "ringregex.ring" oRx = new RegEx("madar", 0) see "  => RingRegex OK: " + oRx.match("Madar") + nl' || true
     fi
 else
     echo "  [ERROR] bin/ring was not created!"
