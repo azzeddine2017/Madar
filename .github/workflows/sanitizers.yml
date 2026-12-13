@@ -76,3 +76,13 @@ jobs:
           ASAN_OPTIONS: "detect_leaks=1:print_stacktrace=1"
         run: |
           bash tests/run_all.sh
+
+      - name: Run MadarOpt & MadarSentinel Tests under ASan + UBSan
+        env:
+          LD_LIBRARY_PATH: "${{ github.workspace }}/lib:${{ github.workspace }}/bin"
+          ASAN_OPTIONS: "detect_leaks=0:abort_on_error=1:print_stacktrace=1"
+          UBSAN_OPTIONS: "print_stacktrace=1:halt_on_error=0"
+        run: |
+          (cd libraries/madar_opt/tests && ../../../bin/ring test_opt.ring && ../../../bin/ring test_modeler.ring)
+          (cd examples/MadarSentinel && ../../bin/ring tests/test_hardening.ring)
+          (cd examples/MadarSentinel/tests && ../../../bin/ring test_tier0_tier1.ring && ../../../bin/ring test_sentinel_app.ring)
