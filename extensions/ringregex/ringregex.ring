@@ -1,8 +1,12 @@
 # Load the regex extension 
 if isWindows()
     LoadLib("ringregex.dll")
-else
-    LoadLib("bin/libringregex.so")
+elseif islinux()
+    if fexists(exefolder() + "libringregex.so")
+        loadlib(exefolder() + "libringregex.so")
+    else
+        loadlib("libringregex.so")
+    ok
 ok
 
 /*
