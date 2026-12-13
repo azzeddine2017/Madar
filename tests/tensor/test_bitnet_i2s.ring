@@ -45,18 +45,19 @@ for i = 1 to nPad {
 
 /*
   Raw Data for 1 Block of I2_S (32 bytes packed + 32 bytes trailing):
-  - Byte 0: 0b01100001 (0x61 = 97)
-      bits [7:6] = 01 (+1) -> element 0
-      bits [5:4] = 10 (-1) -> element 32
-      bits [3:2] = 00 ( 0) -> element 64
-      bits [1:0] = 01 (+1) -> element 96
-  - Bytes 1..31: 0x00 (all zeros)
+  Official BitNet I2_S encoding: 0b00 = -1, 0b01 = 0, 0b10 = +1
+  - Byte 0: 0b10000110 (0x86 = 134)
+      bits [7:6] = 10 (+1) -> element 0
+      bits [5:4] = 00 (-1) -> element 32
+      bits [3:2] = 01 ( 0) -> element 64
+      bits [1:0] = 10 (+1) -> element 96
+  - Bytes 1..31: 0x55 (0b01010101 = all zeros)
   - Trailing 32 bytes: scale tail = 1.0 (float32)
 */
-cByte0 = char(97) /* 0x61 */
+cByte0 = char(134) /* 0x86 */
 cRestBytes = ""
 for i = 1 to 31 {
-	cRestBytes += char(0)
+	cRestBytes += char(85) /* 0x55 */
 }
 cTrailing = float2bytes(1.0)
 for i = 1 to 28 {

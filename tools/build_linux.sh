@@ -58,9 +58,9 @@ if [ -d "$MADAR_ROOT/extensions/ringcjson" ]; then
     fi
 fi
 
-if [ -d "$MADAR_ROOT/extensions/ringregex" ]; then
+if [ -d "$MADAR_ROOT/extensions/ringregex/build" ]; then
     echo "  - Building ringregex (PCRE2)..."
-    (cd "$MADAR_ROOT/extensions/ringregex" && bash buildgcc.sh || true)
+    (cd "$MADAR_ROOT/extensions/ringregex/build" && bash buildgcc.sh || true)
     if [ -f "$MADAR_ROOT/lib/libring_regex.so" ]; then
         cp -f "$MADAR_ROOT/lib/libring_regex.so" "$MADAR_ROOT/bin/libring_regex.so" 2>/dev/null || true
     fi
