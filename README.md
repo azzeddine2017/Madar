@@ -4,7 +4,7 @@
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20Google%20Colab-green.svg)](docs/INSTALL.md)
 [![Colab](https://colab.research.google.com/assets/colab-badge.svg)](notebooks/Madar_Colab_Quickstart_EN.ipynb)
 [![License](https://img.shields.io/badge/License-MIT-purple.svg)](LICENSE)
-
+<a href="https://deepwiki.com/azzeddine2017/Madar"><img src="https://deepwiki.com/badge.svg" alt="Ask DeepWiki"></a>
 > **An AI-Native, High-Performance Dialect and Runtime for the Ring Ecosystem**
 
 **Madar** (مدار) is a high-performance, AI-first fork of **Ring Lite (Ring 1.27 Core)**. Engineered specifically for native tensor arithmetic, direct hardware execution of quantized LLMs, and high-productivity modern syntax extensions, Madar maintains 100% backward compatibility with Ring while providing cutting-edge local inference capabilities on commodity CPU and integrated GPU hardware.
