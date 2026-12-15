@@ -74,6 +74,27 @@ if [ -d "$MADAR_ROOT/extensions/ringhttplib" ]; then
     fi
 fi
 
+# 2.x Build RingPM C/C++ packages (simplejson & proc for Ring_MCP_SDK)
+if command -v cmake >/dev/null 2>&1; then
+    if [ -f "$MADAR_ROOT/tools/ringpm/packages/simplejson/CMakeLists.txt" ]; then
+        echo "  - Building simplejson via CMake..."
+        cmake -S "$MADAR_ROOT/tools/ringpm/packages/simplejson" -B /tmp/build_simplejson \
+            -DRING_ROOT="$MADAR_ROOT" -DCMAKE_BUILD_TYPE=Release
+        cmake --build /tmp/build_simplejson --parallel
+        cp -f "$MADAR_ROOT/tools/ringpm/packages/simplejson/lib/linux/"*"/libring_simplejson.so" "$MADAR_ROOT/lib/" 2>/dev/null || true
+        cp -f "$MADAR_ROOT/lib/libring_simplejson.so" "$MADAR_ROOT/bin/" 2>/dev/null || true
+    fi
+
+    if [ -f "$MADAR_ROOT/tools/ringpm/packages/proc/CMakeLists.txt" ]; then
+        echo "  - Building proc via CMake..."
+        cmake -S "$MADAR_ROOT/tools/ringpm/packages/proc" -B /tmp/build_proc \
+            -DRING_ROOT="$MADAR_ROOT" -DCMAKE_BUILD_TYPE=Release
+        cmake --build /tmp/build_proc --parallel
+        cp -f "$MADAR_ROOT/tools/ringpm/packages/proc/lib/linux/"*"/libring_proc.so" "$MADAR_ROOT/lib/" 2>/dev/null || true
+        cp -f "$MADAR_ROOT/lib/libring_proc.so" "$MADAR_ROOT/bin/" 2>/dev/null || true
+    fi
+fi
+
 # Ensure standard library case-compatibility symlinks on Linux
 if [ -d "$MADAR_ROOT/bin/load" ]; then
     (cd "$MADAR_ROOT/bin/load" && ln -sf stdlibcore.ring stdlibCore.ring 2>/dev/null || true)

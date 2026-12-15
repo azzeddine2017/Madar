@@ -1,4 +1,4 @@
-name: Madar C/C++ Sanitizers (ASan + UBSan) 
+name: Madar C/C++ Sanitizers (ASan + UBSan)
 
 on:
   push:
@@ -21,6 +21,7 @@ jobs:
           sudo apt-get install -y -qq \
             build-essential \
             g++ \
+            cmake \
             ocl-icd-opencl-dev \
             curl \
             libcurl4-openssl-dev \
@@ -54,27 +55,19 @@ jobs:
           PATH: "/tmp/san_bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
           CC: "/tmp/san_bin/gcc"
           CXX: "/tmp/san_bin/g++"
+          RING: "${{ github.workspace }}"
         run: |
           bash tools/build_linux.sh
           echo "--- Built Libraries ---"
           ls -la lib/ bin/
 
-      - name: Run Test Suite (Buffer Overflow / UAF / UB Check)
+      - name: Run Core & Tensor Test Suite (Memory Corruption & UB Check)
         env:
           LD_LIBRARY_PATH: "${{ github.workspace }}/lib:${{ github.workspace }}/bin"
           ASAN_OPTIONS: "detect_leaks=0:abort_on_error=1:print_stacktrace=1"
           UBSAN_OPTIONS: "print_stacktrace=1:halt_on_error=0"
         run: |
           bin/ring --sysinfo
-          bash tests/run_all.sh
-
-      - name: Run LeakSanitizer Check (Memory Leaks Report)
-        if: always()
-        continue-on-error: true
-        env:
-          LD_LIBRARY_PATH: "${{ github.workspace }}/lib:${{ github.workspace }}/bin"
-          ASAN_OPTIONS: "detect_leaks=1:print_stacktrace=1"
-        run: |
           bash tests/run_all.sh
 
       - name: Run MadarOpt & MadarSentinel Tests under ASan + UBSan
@@ -85,5 +78,24 @@ jobs:
         run: |
           (cd libraries/madar_opt/tests && ../../../bin/ring test_opt.ring && ../../../bin/ring test_modeler.ring)
           (cd examples/MadarSentinel && ../../bin/ring tests/test_hardening.ring)
-          (cd examples/MadarSentinel/tests && ../../../bin/ring test_tier0_tier1.ring && ../../../bin/ring test_sentinel_app.ring)
-          (cd examples/MadarSentinel/tests && ../../../bin/ring test_httplib_madar.ring)
+          (cd examples/MadarSentinel/tests && ../../../bin/ring test_tier0_tier1.ring && ../../../bin/ring test_sentinel_app.ring && ../../../bin/ring test_httplib_madar.ring)
+
+          # Phase 2 Outbound AI Bodyguard & MCP Guard tests (auto-run once created)
+          if [ -f "examples/MadarSentinel/tests/test_privacy_vault.ring" ]; then
+            (cd examples/MadarSentinel && ../../bin/ring tests/test_privacy_vault.ring)
+          fi
+          if [ -f "examples/MadarSentinel/tests/test_html_sanitizer.ring" ]; then
+            (cd examples/MadarSentinel && ../../bin/ring tests/test_html_sanitizer.ring)
+          fi
+          if [ -f "examples/MadarSentinel/tests/test_mcp_guard.ring" ] && [ -f "bin/load/mcp.ring" ]; then
+            (cd examples/MadarSentinel && ../../bin/ring tests/test_mcp_guard.ring)
+          fi
+
+      - name: Run LeakSanitizer Check (Memory Leaks Report)
+        if: always()
+        continue-on-error: true
+        env:
+          LD_LIBRARY_PATH: "${{ github.workspace }}/lib:${{ github.workspace }}/bin"
+          ASAN_OPTIONS: "detect_leaks=1:print_stacktrace=1"
+        run: |
+          bash tests/run_all.sh
