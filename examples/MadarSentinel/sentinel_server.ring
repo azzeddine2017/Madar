@@ -8,7 +8,6 @@
 */
 
 load "httplib.ring"
-load "libcurl.ring"
 load "jsonlib.ring"
 load "sentinel_app.ring"
 
@@ -147,37 +146,50 @@ func handleProxyPost() {
 }
 
 func handleProxyCommon(cMethod, cPayload) {
-    cPath = "/"
-    try {
-        cMatched = oServer.request().matches(0)
-        if len(cMatched) > 0 { cPath = cMatched }
-    catch
+    oReq = oServer.request()
+
+    cPath = oReq.path()
+    if len(cPath) = 0 {
+        cPath = "/"
+        try {
+            cMatched = oReq.matches(0)
+            if len(cMatched) > 0 { cPath = cMatched }
+        catch
+        }
     }
 
-    # Extract real client IP (only trust X-Real-IP / X-Forwarded-For behind trusted proxy)
-    cIP = "direct_client"
+    # Extract real client IP natively; only override with proxy headers when --trust-proxy is enabled
+    cIP = oReq.remote_addr()
+    if len(cIP) = 0 { cIP = "0.0.0.0" }
     if bTrustProxy {
-        if oServer.request().has_header("X-Real-IP") {
-            cIP = oServer.request().get_header_value("X-Real-IP")
-        elseif oServer.request().has_header("X-Forwarded-For")
-            aFwd = split(oServer.request().get_header_value("X-Forwarded-For"), ",")
+        if oReq.has_header("X-Real-IP") {
+            cIP = oReq.get_header_value("X-Real-IP")
+        elseif oReq.has_header("X-Forwarded-For")
+            aFwd = split(oReq.get_header_value("X-Forwarded-For"), ",")
             if len(aFwd) > 0 { cIP = trim(aFwd[1]) }
         }
-    elseif oServer.request().has_header("REMOTE_ADDR")
-        cIP = oServer.request().get_header_value("REMOTE_ADDR")
     }
 
-    # Rebuild Query String from request parameters
-    cQuery = buildQueryString()
-    cFullUri = cPath
-    if len(cQuery) > 0 { cFullUri += "?" + cQuery }
+    # Full arbitrary URI + query string from native Request::target() / raw_query()
+    cFullUri = oReq.target()
+    if len(cFullUri) = 0 {
+        cQuery = oReq.raw_query()
+        cFullUri = cPath
+        if len(cQuery) > 0 { cFullUri += "?" + cQuery }
+    }
 
-    # Collect key headers for inspection
+    # Collect all incoming headers for Tier 0 inspection (capped at 8192 bytes)
     cHeadersText = ""
-    aHdrNames = ["User-Agent", "Content-Type", "X-Audit-Mode"]
-    for cHName in aHdrNames {
-        if oServer.request().has_header(cHName) {
-            cHeadersText += cHName + ": " + oServer.request().get_header_value(cHName) + "\n"
+    nMaxHdrBytes = 8192
+    aHdrs = oReq.headers()
+    for aPair in aHdrs {
+        if islist(aPair) and len(aPair) >= 2 {
+            cLine = aPair[1] + ": " + aPair[2] + "\n"
+            if len(cHeadersText) + len(cLine) <= nMaxHdrBytes {
+                cHeadersText += cLine
+            else
+                exit
+            }
         }
     }
 
@@ -195,45 +207,33 @@ func handleProxyCommon(cMethod, cPayload) {
         return
     }
 
-    # ALLOW -> Forward to protected upstream
+    # ALLOW -> Forward to protected upstream preserving status and content-type
     try {
+        oCli = new Client(cUpstreamTarget)
         if cMethod = "GET" {
-            oCli = new Client(cUpstreamTarget)
-            cResp = oCli.download(cFullUri)
-            oServer.response().setStatus(200)
-            oServer.setContent(cResp, "application/json")
+            oRes = oCli.get_response(cFullUri)
         else
             cOutCT = "application/json"
-            if oServer.request().has_header("Content-Type") {
-                cOutCT = oServer.request().get_header_value("Content-Type")
+            if oReq.has_header("Content-Type") {
+                cOutCT = oReq.get_header_value("Content-Type")
             }
-            oCurl = curl_easy_init()
-            oCurlHdrs = curl_slist_append(NULL, "Content-Type: " + cOutCT)
-            curl_easy_setopt(oCurl, CURLOPT_HTTPHEADER, oCurlHdrs)
-            curl_easy_setopt(oCurl, CURLOPT_URL, "http://" + cUpstreamTarget + cFullUri)
-            curl_easy_setopt(oCurl, CURLOPT_POST, 1)
-            curl_easy_setopt(oCurl, CURLOPT_POSTFIELDS, cPayload)
-            cResp = curl_easy_perform_silent(oCurl)
-            curl_easy_cleanup(oCurl)
-            oServer.response().setStatus(200)
-            oServer.setContent(cResp, "application/json")
+            oRes = oCli.post_response(cFullUri, cPayload, cOutCT)
+        }
+        if oRes.is_valid() {
+            nUpStatus = oRes.status()
+            if nUpStatus <= 0 { nUpStatus = 200 }
+            cRespCT = oRes.get_header_value("Content-Type")
+            if len(cRespCT) = 0 { cRespCT = "application/json" }
+            oServer.response().setStatus(nUpStatus)
+            oServer.setContent(oRes.body(), cRespCT)
+        else
+            oServer.response().setStatus(502)
+            oServer.setContent('{"error":"Upstream unavailable"}', "application/json")
         }
     catch
         oServer.response().setStatus(502)
         oServer.setContent('{"error":"Upstream unavailable"}', "application/json")
     }
-}
-
-func buildQueryString() {
-    aKeys = ["f", "p", "q", "id", "page", "limit", "sort", "url", "query", "search", "filter", "user_id", "token"]
-    cQ = ""
-    for k in aKeys {
-        if oServer.request().has_param(k) {
-            if len(cQ) > 0 { cQ += "&" }
-            cQ += k + "=" + oServer.request().get_param_value(k)
-        }
-    }
-    return cQ
 }
 
 func verifySecret() {

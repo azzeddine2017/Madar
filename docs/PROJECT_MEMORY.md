@@ -51,6 +51,7 @@ It unifies three decoupled pillars:
 ### 1. `RingTensor`, GGML & GGUF Core
 - **Native `RingTensor` (`language/src/ring_tensor.c`):** Ref-counted contiguous `RingTensorStorage` (up to 8 dims, `Float32`, `Float16`, `Int8`, `Int32`, `Float64`), zero-copy views/slices/reshapes, cache-blocked $IKJ$ `tensor_matmul`, and native VM operator overloading (`+`, `-`, `*`, `/`) in `vmexpr.c`.
 - **Embedded C99 GGML & Zero-Copy GGUF (`ring_gguf.c`):** Win32 `CreateFileMapping` / `MapViewOfFile` memory-mapped GGUF v2/v3 loader; BPE (GPT-2/Qwen) and SentencePiece/T5 tokenizers; `Q4_0`, `Q8_0`, `Q6_K`, `F16`/`F32`, and **BitNet b1.58 `I2_S`** ternary weights (`RING_GGUF_TENSOR_I2_S = 35`, 7.5x compression vs FP16).
+(A crucial tip for your other projects, such as MadarVectorDB and the GGUF exporter: whenever you need to write raw binary bytes with values ​​between 128 and 255 from within your Ring code in Madar, you must use `left(int2bytes(n), 1)` instead of `char(n)`, because `char(n)` is now reserved for UTF-8 text!)
 
 ### 2. Hybrid CPU (AVX2) + OpenCL GPU Inference & LoRA Training
 - **SIMD & Dynamic OpenCL (`opencl_stub.h`):** Runtime `LoadLibraryA("OpenCL.dll")` with zero SDK link dependencies and automatic AVX2/FMA/F16C CPU fallback.
@@ -184,3 +185,4 @@ It unifies three decoupled pillars:
   - RTL/LTR toggleable chat workspace with sidebar status, registered tool badges, quick DIOS presets, and inline SVG visualizations (2D Nesting sheets, Gantt charts, Transport dispatch tables).
 - **HTTP/JSON Server (`examples/MadarAgent/web/agent_server.ring` via `httplib.ring`):**
   - Exposes `GET /`, `GET /api/status`, and `POST /api/chat` (verified 5/5 live HTTP checks: UI `200`, `opt_cutting_2d`, `opt_schedule`, `opt_transport`).
+

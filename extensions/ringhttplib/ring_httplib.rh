@@ -239,6 +239,30 @@ Class HTTPLib_Request
 	Func body 
 		return HTTPLib_Request_body(pObject)
 
+	Func remote_addr 
+		return HTTPLib_Request_remote_addr(pObject)
+
+	Func remote_port 
+		return HTTPLib_Request_remote_port(pObject)
+
+	Func target 
+		return HTTPLib_Request_target(pObject)
+
+	Func raw_query 
+		return HTTPLib_Request_raw_query(pObject)
+
+	Func method 
+		return HTTPLib_Request_method(pObject)
+
+	Func path 
+		return HTTPLib_Request_path(pObject)
+
+	Func params 
+		return HTTPLib_Request_params(pObject)
+
+	Func headers 
+		return HTTPLib_Request_headers(pObject)
+
 Class HTTPLib_Client
 
 	pObject
@@ -255,6 +279,12 @@ Class HTTPLib_Client
 
 	Func download P1
 		return HTTPLib_Client_download(pObject,P1)
+
+	Func get_result P1
+		return HTTPLib_Client_get_result(pObject,P1)
+
+	Func post_result P1,P2,P3
+		return HTTPLib_Client_post_result(pObject,P1,P2,P3)
 
 	Func is_valid 
 		return HTTPLib_Client_is_valid(pObject)
@@ -365,3 +395,18 @@ Class HTTPLib_Result
 
 	Func has_request_header P1
 		return HTTPLib_Result_has_request_header(pObject,P1)
+
+	Func is_valid 
+		return HTTPLib_Result_is_valid(pObject)
+
+	Func status 
+		return HTTPLib_Result_status(pObject)
+
+	Func body 
+		return HTTPLib_Result_body(pObject)
+
+	Func get_header_value P1
+		return HTTPLib_Result_get_header_value(pObject,P1)
+
+	Func error 
+		return HTTPLib_Result_error(pObject)

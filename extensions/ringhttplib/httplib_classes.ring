@@ -126,5 +126,42 @@ class Request from HTTPLib_Request
 	func body
 			return HTTPLib_Request_body(pObject)
 
+	func remote_addr
+			return HTTPLib_Request_remote_addr(pObject)
+
+	func remote_port
+			return HTTPLib_Request_remote_port(pObject)
+
+	func target
+			return HTTPLib_Request_target(pObject)
+
+	func raw_query
+			return HTTPLib_Request_raw_query(pObject)
+
+	func method
+			return HTTPLib_Request_method(pObject)
+
+	func path
+			return HTTPLib_Request_path(pObject)
+
+	func params
+			return HTTPLib_Request_params(pObject)
+
+	func headers
+			return HTTPLib_Request_headers(pObject)
+
+
+class Result from HTTPLib_Result
+
 
 class Client from HTTPLib_Client
+
+	func get_response cPath
+		oRes = new Result
+		oRes.pObject = HTTPLib_Client_get_result(pObject, cPath)
+		return oRes
+
+	func post_response cPath, cBody, cContentType
+		oRes = new Result
+		oRes.pObject = HTTPLib_Client_post_result(pObject, cPath, cBody, cContentType)
+		return oRes

@@ -1048,7 +1048,6 @@ RING_FUNC(ring_HTTPLib_Server_woptions)
 	});
 }
 
-
 RING_FUNC(ring_HTTPLib_Server_response)
 {
 	RingServer *pObject ;
@@ -1619,6 +1618,188 @@ RING_FUNC(ring_HTTPLib_Request_body)
 	RING_API_RETSTRING2(pObject->body.c_str(), pObject->body.size());
 }
 
+RING_FUNC(ring_HTTPLib_Request_remote_addr)
+{
+	Request *pObject;
+	if (RING_API_PARACOUNT != 1) {
+		RING_API_ERROR(RING_API_MISS1PARA);
+		return;
+	}
+	RING_API_IGNORECPOINTERTYPE;
+	if (!RING_API_ISCPOINTER(1)) {
+		RING_API_ERROR(RING_API_BADPARATYPE);
+		return;
+	}
+	pObject = (Request *)RING_API_GETCPOINTER(1, "HTTPLib_Request");
+	if (!pObject) {
+		RING_API_RETSTRING("");
+		return;
+	}
+	RING_API_RETSTRING2(pObject->remote_addr.data(), (unsigned int)pObject->remote_addr.size());
+}
+
+RING_FUNC(ring_HTTPLib_Request_remote_port)
+{
+	Request *pObject;
+	if (RING_API_PARACOUNT != 1) {
+		RING_API_ERROR(RING_API_MISS1PARA);
+		return;
+	}
+	RING_API_IGNORECPOINTERTYPE;
+	if (!RING_API_ISCPOINTER(1)) {
+		RING_API_ERROR(RING_API_BADPARATYPE);
+		return;
+	}
+	pObject = (Request *)RING_API_GETCPOINTER(1, "HTTPLib_Request");
+	if (!pObject) {
+		RING_API_RETNUMBER(-1);
+		return;
+	}
+	RING_API_RETNUMBER((double)pObject->remote_port);
+}
+
+RING_FUNC(ring_HTTPLib_Request_target)
+{
+	Request *pObject;
+	if (RING_API_PARACOUNT != 1) {
+		RING_API_ERROR(RING_API_MISS1PARA);
+		return;
+	}
+	RING_API_IGNORECPOINTERTYPE;
+	if (!RING_API_ISCPOINTER(1)) {
+		RING_API_ERROR(RING_API_BADPARATYPE);
+		return;
+	}
+	pObject = (Request *)RING_API_GETCPOINTER(1, "HTTPLib_Request");
+	if (!pObject) {
+		RING_API_RETSTRING("");
+		return;
+	}
+	RING_API_RETSTRING2(pObject->target.data(), (unsigned int)pObject->target.size());
+}
+
+RING_FUNC(ring_HTTPLib_Request_raw_query)
+{
+	Request *pObject;
+	if (RING_API_PARACOUNT != 1) {
+		RING_API_ERROR(RING_API_MISS1PARA);
+		return;
+	}
+	RING_API_IGNORECPOINTERTYPE;
+	if (!RING_API_ISCPOINTER(1)) {
+		RING_API_ERROR(RING_API_BADPARATYPE);
+		return;
+	}
+	pObject = (Request *)RING_API_GETCPOINTER(1, "HTTPLib_Request");
+	if (!pObject) {
+		RING_API_RETSTRING("");
+		return;
+	}
+	size_t nPos = pObject->target.find('?');
+	if (nPos == std::string::npos || nPos + 1 >= pObject->target.size()) {
+		RING_API_RETSTRING("");
+		return;
+	}
+	std::string cQuery = pObject->target.substr(nPos + 1);
+	RING_API_RETSTRING2(cQuery.data(), (unsigned int)cQuery.size());
+}
+
+RING_FUNC(ring_HTTPLib_Request_method)
+{
+	Request *pObject;
+	if (RING_API_PARACOUNT != 1) {
+		RING_API_ERROR(RING_API_MISS1PARA);
+		return;
+	}
+	RING_API_IGNORECPOINTERTYPE;
+	if (!RING_API_ISCPOINTER(1)) {
+		RING_API_ERROR(RING_API_BADPARATYPE);
+		return;
+	}
+	pObject = (Request *)RING_API_GETCPOINTER(1, "HTTPLib_Request");
+	if (!pObject) {
+		RING_API_RETSTRING("");
+		return;
+	}
+	RING_API_RETSTRING2(pObject->method.data(), (unsigned int)pObject->method.size());
+}
+
+RING_FUNC(ring_HTTPLib_Request_path)
+{
+	Request *pObject;
+	if (RING_API_PARACOUNT != 1) {
+		RING_API_ERROR(RING_API_MISS1PARA);
+		return;
+	}
+	RING_API_IGNORECPOINTERTYPE;
+	if (!RING_API_ISCPOINTER(1)) {
+		RING_API_ERROR(RING_API_BADPARATYPE);
+		return;
+	}
+	pObject = (Request *)RING_API_GETCPOINTER(1, "HTTPLib_Request");
+	if (!pObject) {
+		RING_API_RETSTRING("");
+		return;
+	}
+	RING_API_RETSTRING2(pObject->path.data(), (unsigned int)pObject->path.size());
+}
+
+RING_FUNC(ring_HTTPLib_Request_params)
+{
+	Request *pObject;
+	List *pList, *pPair;
+	if (RING_API_PARACOUNT != 1) {
+		RING_API_ERROR(RING_API_MISS1PARA);
+		return;
+	}
+	RING_API_IGNORECPOINTERTYPE;
+	if (!RING_API_ISCPOINTER(1)) {
+		RING_API_ERROR(RING_API_BADPARATYPE);
+		return;
+	}
+	pObject = (Request *)RING_API_GETCPOINTER(1, "HTTPLib_Request");
+	pList = RING_API_NEWLIST;
+	if (pObject) {
+		for (const auto &kv : pObject->params) {
+			pPair = ring_list_newlist(pList);
+			ring_list_addstring2(pPair, kv.first.data(), (unsigned int)kv.first.size());
+			ring_list_addstring2(pPair, kv.second.data(), (unsigned int)kv.second.size());
+		}
+	}
+	RING_API_RETLIST(pList);
+}
+
+RING_FUNC(ring_HTTPLib_Request_headers)
+{
+	Request *pObject;
+	List *pList, *pPair;
+	if (RING_API_PARACOUNT != 1) {
+		RING_API_ERROR(RING_API_MISS1PARA);
+		return;
+	}
+	RING_API_IGNORECPOINTERTYPE;
+	if (!RING_API_ISCPOINTER(1)) {
+		RING_API_ERROR(RING_API_BADPARATYPE);
+		return;
+	}
+	pObject = (Request *)RING_API_GETCPOINTER(1, "HTTPLib_Request");
+	pList = RING_API_NEWLIST;
+	if (pObject) {
+		for (const auto &kv : pObject->headers) {
+			pPair = ring_list_newlist(pList);
+			ring_list_addstring2(pPair, kv.first.data(), (unsigned int)kv.first.size());
+			ring_list_addstring2(pPair, kv.second.data(), (unsigned int)kv.second.size());
+		}
+	}
+	RING_API_RETLIST(pList);
+}
+
+
+void ring_HTTPLib_Result_free(void *pState, void *pValue)
+{
+	(void)pState;
+	delete (Result *)pValue;
+}
 
 RING_FUNC(ring_HTTPLib_Client_download)
 {
@@ -1630,7 +1811,50 @@ RING_FUNC(ring_HTTPLib_Client_download)
 	}
 
 	pObject = (Client *) RING_API_GETCPOINTER(1,"HTTPLib_Client");
-	RING_API_RETSTRING(pObject->Get(RING_API_GETSTRING(2))->body.c_str());
+	auto res = pObject->Get(RING_API_GETSTRING(2));
+	if (res) {
+		RING_API_RETSTRING2(res->body.data(), (unsigned int)res->body.size());
+	} else {
+		RING_API_RETSTRING("");
+	}
+}
+
+RING_FUNC(ring_HTTPLib_Client_get_result)
+{
+	Client *pObject;
+	if (RING_API_PARACOUNT != 2) {
+		RING_API_ERROR(RING_API_MISS2PARA);
+		return;
+	}
+	RING_API_IGNORECPOINTERTYPE;
+	if (!RING_API_ISCPOINTER(1) || !RING_API_ISSTRING(2)) {
+		RING_API_ERROR(RING_API_BADPARATYPE);
+		return;
+	}
+	pObject = (Client *)RING_API_GETCPOINTER(1, "HTTPLib_Client");
+	Result *pValue = new Result(std::move(pObject->Get(RING_API_GETSTRING(2))));
+	RING_API_RETMANAGEDCPOINTER(pValue, "HTTPLib_Result", ring_HTTPLib_Result_free);
+}
+
+RING_FUNC(ring_HTTPLib_Client_post_result)
+{
+	Client *pObject;
+	if (RING_API_PARACOUNT != 4) {
+		RING_API_ERROR(RING_API_BADPARACOUNT);
+		return;
+	}
+	RING_API_IGNORECPOINTERTYPE;
+	if (!RING_API_ISCPOINTER(1) || !RING_API_ISSTRING(2) || !RING_API_ISSTRING(3) || !RING_API_ISSTRING(4)) {
+		RING_API_ERROR(RING_API_BADPARATYPE);
+		return;
+	}
+	pObject = (Client *)RING_API_GETCPOINTER(1, "HTTPLib_Client");
+	const char *cPath = RING_API_GETSTRING(2);
+	const char *cBody = RING_API_GETSTRING(3);
+	size_t nBodyLen = (size_t)RING_API_GETSTRINGSIZE(3);
+	const char *cContentType = RING_API_GETSTRING(4);
+	Result *pValue = new Result(std::move(pObject->Post(cPath, cBody, nBodyLen, cContentType)));
+	RING_API_RETMANAGEDCPOINTER(pValue, "HTTPLib_Result", ring_HTTPLib_Result_free);
 }
 
 
@@ -2400,6 +2624,106 @@ RING_FUNC(ring_HTTPLib_Result_has_request_header)
 	RING_API_RETNUMBER(pObject->has_request_header(RING_API_GETSTRING(2)));
 }
 
+
+RING_FUNC(ring_HTTPLib_Result_is_valid)
+{
+	Result *pObject;
+	if (RING_API_PARACOUNT != 1) {
+		RING_API_ERROR(RING_API_MISS1PARA);
+		return;
+	}
+	RING_API_IGNORECPOINTERTYPE;
+	if (!RING_API_ISCPOINTER(1)) {
+		RING_API_ERROR(RING_API_BADPARATYPE);
+		return;
+	}
+	pObject = (Result *)RING_API_GETCPOINTER(1, "HTTPLib_Result");
+	RING_API_RETNUMBER((pObject && (bool)(*pObject)) ? 1 : 0);
+}
+
+RING_FUNC(ring_HTTPLib_Result_status)
+{
+	Result *pObject;
+	if (RING_API_PARACOUNT != 1) {
+		RING_API_ERROR(RING_API_MISS1PARA);
+		return;
+	}
+	RING_API_IGNORECPOINTERTYPE;
+	if (!RING_API_ISCPOINTER(1)) {
+		RING_API_ERROR(RING_API_BADPARATYPE);
+		return;
+	}
+	pObject = (Result *)RING_API_GETCPOINTER(1, "HTTPLib_Result");
+	if (pObject && (*pObject)) {
+		RING_API_RETNUMBER((*pObject)->status);
+	} else {
+		RING_API_RETNUMBER(0);
+	}
+}
+
+RING_FUNC(ring_HTTPLib_Result_body)
+{
+	Result *pObject;
+	if (RING_API_PARACOUNT != 1) {
+		RING_API_ERROR(RING_API_MISS1PARA);
+		return;
+	}
+	RING_API_IGNORECPOINTERTYPE;
+	if (!RING_API_ISCPOINTER(1)) {
+		RING_API_ERROR(RING_API_BADPARATYPE);
+		return;
+	}
+	pObject = (Result *)RING_API_GETCPOINTER(1, "HTTPLib_Result");
+	if (pObject && (*pObject)) {
+		RING_API_RETSTRING2((*pObject)->body.data(), (unsigned int)(*pObject)->body.size());
+	} else {
+		RING_API_RETSTRING("");
+	}
+}
+
+RING_FUNC(ring_HTTPLib_Result_get_header_value)
+{
+	Result *pObject;
+	const char *cKey;
+	if (RING_API_PARACOUNT != 2) {
+		RING_API_ERROR(RING_API_MISS2PARA);
+		return;
+	}
+	RING_API_IGNORECPOINTERTYPE;
+	if (!RING_API_ISCPOINTER(1) || !RING_API_ISSTRING(2)) {
+		RING_API_ERROR(RING_API_BADPARATYPE);
+		return;
+	}
+	pObject = (Result *)RING_API_GETCPOINTER(1, "HTTPLib_Result");
+	cKey = RING_API_GETSTRING(2);
+	if (pObject && (*pObject) && (*pObject)->has_header(cKey)) {
+		std::string cVal = (*pObject)->get_header_value(cKey);
+		RING_API_RETSTRING2(cVal.data(), (unsigned int)cVal.size());
+	} else {
+		RING_API_RETSTRING("");
+	}
+}
+
+RING_FUNC(ring_HTTPLib_Result_error)
+{
+	Result *pObject;
+	if (RING_API_PARACOUNT != 1) {
+		RING_API_ERROR(RING_API_MISS1PARA);
+		return;
+	}
+	RING_API_IGNORECPOINTERTYPE;
+	if (!RING_API_ISCPOINTER(1)) {
+		RING_API_ERROR(RING_API_BADPARATYPE);
+		return;
+	}
+	pObject = (Result *)RING_API_GETCPOINTER(1, "HTTPLib_Result");
+	if (pObject) {
+		RING_API_RETNUMBER((int)pObject->error());
+	} else {
+		RING_API_RETNUMBER(-1);
+	}
+}
+
 RING_FUNC(ring_HTTPLib_Server_new)
 {
 	RING_API_IGNORECPOINTERTYPE ;
@@ -2576,7 +2900,17 @@ RING_LIBINIT
 	RING_API_REGISTER("httplib_request_get_multipartformdata_content2",ring_HTTPLib_Request_get_multipartformdata_content2);
 	RING_API_REGISTER("httplib_request_matches",ring_HTTPLib_Request_matches);
 	RING_API_REGISTER("httplib_request_body",ring_HTTPLib_Request_body);
+	RING_API_REGISTER("httplib_request_remote_addr",ring_HTTPLib_Request_remote_addr);
+	RING_API_REGISTER("httplib_request_remote_port",ring_HTTPLib_Request_remote_port);
+	RING_API_REGISTER("httplib_request_target",ring_HTTPLib_Request_target);
+	RING_API_REGISTER("httplib_request_raw_query",ring_HTTPLib_Request_raw_query);
+	RING_API_REGISTER("httplib_request_method",ring_HTTPLib_Request_method);
+	RING_API_REGISTER("httplib_request_path",ring_HTTPLib_Request_path);
+	RING_API_REGISTER("httplib_request_params",ring_HTTPLib_Request_params);
+	RING_API_REGISTER("httplib_request_headers",ring_HTTPLib_Request_headers);
 	RING_API_REGISTER("httplib_client_download",ring_HTTPLib_Client_download);
+	RING_API_REGISTER("httplib_client_get_result",ring_HTTPLib_Client_get_result);
+	RING_API_REGISTER("httplib_client_post_result",ring_HTTPLib_Client_post_result);
 	RING_API_REGISTER("httplib_client_is_valid",ring_HTTPLib_Client_is_valid);
 	RING_API_REGISTER("httplib_client_is_socket_open",ring_HTTPLib_Client_is_socket_open);
 	RING_API_REGISTER("httplib_client_stop",ring_HTTPLib_Client_stop);
@@ -2609,6 +2943,11 @@ RING_LIBINIT
 	RING_API_REGISTER("httplib_client_options",ring_HTTPLib_Client_Options);
 	RING_API_REGISTER("httplib_client_options_2",ring_HTTPLib_Client_Options_2);
 	RING_API_REGISTER("httplib_result_has_request_header",ring_HTTPLib_Result_has_request_header);
+	RING_API_REGISTER("httplib_result_is_valid",ring_HTTPLib_Result_is_valid);
+	RING_API_REGISTER("httplib_result_status",ring_HTTPLib_Result_status);
+	RING_API_REGISTER("httplib_result_body",ring_HTTPLib_Result_body);
+	RING_API_REGISTER("httplib_result_get_header_value",ring_HTTPLib_Result_get_header_value);
+	RING_API_REGISTER("httplib_result_error",ring_HTTPLib_Result_error);
 	RING_API_REGISTER("httplib_server_new",ring_HTTPLib_Server_new);
 	RING_API_REGISTER("httplib_response_new",ring_HTTPLib_Response_new);
 	RING_API_REGISTER("httplib_request_new",ring_HTTPLib_Request_new);

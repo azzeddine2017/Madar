@@ -85,4 +85,5 @@ jobs:
         run: |
           (cd libraries/madar_opt/tests && ../../../bin/ring test_opt.ring && ../../../bin/ring test_modeler.ring)
           (cd examples/MadarSentinel && ../../bin/ring tests/test_hardening.ring)
-          (cd examples/MadarSentinel/tests && ../../../bin/ring test_tier0_tier1.ring && ../../../bin/ring test_sentinel_app.ring)
+          (cd examples/MadarSentinel/tests && ../../../bin/ring test_tier0_tier1.ring && ../../../bin/ring test_sentinel_riappng)
+          (cd examples/MadarSentinel/tests && ../../../bin/ring test_httplib_madar.ring)

@@ -41,7 +41,7 @@ class ThreatRadar {
         if len(cBgePath) > 0 and fexists(cBgePath) {
             try {
                 oBgeModel = new BgeModel(cBgePath)
-                try { oBgeModel.setGPU(1) catch done
+                try { oBgeModel.setGPU(1) catch }
                 oBaseKB    = new MadarVectorDB(nDim, cBaseKbPath)
                 oWorkingKB = new MadarVectorDB(nDim, cWorkingKbPath)
 
@@ -133,7 +133,10 @@ class ThreatRadar {
                     nHybrid = scoreVectorHit(res, aQueryTokens)
                     aMeta = parsePrefix(res[:text])
                     if aMeta[3] = "ALLOW" {
-                        if nHybrid > nBestBenign { nBestBenign = nHybrid; cBenignRule = res[:text] }
+                        if nHybrid > nBestBenign { 
+                            nBestBenign = nHybrid 
+                            cBenignRule = res[:text] 
+                        }
                     else
                         if nHybrid > nBestAttack {
                             nBestAttack = nHybrid
@@ -151,7 +154,10 @@ class ThreatRadar {
                     nHybrid = scoreVectorHit(res, aQueryTokens)
                     aMeta = parsePrefix(res[:text])
                     if aMeta[3] = "ALLOW" {
-                        if nHybrid > nBestBenign { nBestBenign = nHybrid; cBenignRule = res[:text] }
+                        if nHybrid > nBestBenign { 
+                            nBestBenign = nHybrid 
+                            cBenignRule = res[:text] 
+                        }
                     else
                         if nHybrid > nBestAttack {
                             nBestAttack = nHybrid
@@ -166,7 +172,10 @@ class ThreatRadar {
             for aRec in aLexRecords {
                 nScore = jaccardScore(aQueryTokens, aRec[5])
                 if aRec[4] = "ALLOW" {
-                    if nScore > nBestBenign { nBestBenign = nScore; cBenignRule = aRec[1] }
+                    if nScore > nBestBenign { 
+                        nBestBenign = nScore 
+                        cBenignRule = aRec[1] 
+                    }
                 else
                     if nScore > nBestAttack {
                         nBestAttack = nScore
