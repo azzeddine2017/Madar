@@ -174,7 +174,46 @@ $b1 = '{"ip":"203.0.113.45","session_id":"s1","method":"GET","path":"/api/read?f
 Invoke-RestMethod -Uri "http://127.0.0.1:8090/api/inspect" -Method Post -Headers $headers -Body $b1 -ContentType "application/json"
 ```
 
-### E) Experimental Edge Gateway (`Bolt` — Optional)
+### E) Outbound AI Bodyguard Proxy (`--outbound-ai` + `/v1/*`)
+
+Protect Cursor, VS Code Continue, OpenWebUI, or any OpenAI SDK client by pointing `OPENAI_BASE_URL=http://127.0.0.1:8090/v1` at `MadarSentinel`:
+
+```bash
+cd examples/MadarSentinel
+ring sentinel_server.ring --fast-mode --outbound-ai --ai-target https://api.openai.com
+```
+
+- **Auto-Redaction (`core/privacy_vault.ring`)**: Masks OpenAI/Anthropic/GitHub/AWS keys, JWTs, private keys, `.env` secrets, emails, Luhn-validated credit cards, and custom keywords into deterministic `[[SEC_<CAT>_<N>]]` placeholders before leaving your machine.
+- **Local Re-hydration & SSE Streaming**: Restores original secrets locally in both standard JSON (`bJsonEscape`) and `"stream": true` (`choices[0].delta.content` SSE) responses, while enforcing a strict zero-secret-logging invariant.
+
+### F) MCP Security Guard (`mcp/mcp_guard.ring`)
+
+Drop-in `Ring_MCP_SDK` middleware (`McpSecurityMiddleware`) protecting local filesystems and tools against malicious MCP calls and poisoned web/tool outputs:
+
+```json
+{
+  "mcpServers": {
+    "madar-sentinel": {
+      "command": "ring",
+      "args": ["examples/MadarSentinel/mcp/mcp_guard.ring", "--policy", "smart-mask"]
+    }
+  }
+}
+```
+
+- **Tool-Call Firewall**: Blocks sensitive paths (`/.ssh/`, `/.aws/`, `/.gnupg/`, `/.env`, `id_rsa`, Chrome profiles, outside `aAllowedRoots`), command/SSRF injections, and runaway agent bursts (`BehavioralAnalyzer`).
+- **Tool-Result Shield**: Cleans hidden HTML/CSS/zero-width Unicode & indirect prompt injections (`core/html_sanitizer.ring`) and masks accidental local secret leaks (`PrivacyVault`).
+- **Policy Profiles**: `smart-mask` (default), `strict-block`, `audit-only`.
+
+### G) Interactive SOC Dashboard (`/_sentinel/soc`)
+
+Open `http://127.0.0.1:8090/_sentinel/soc?secret=<your-secret>`:
+- Flicker-free background `fetch` telemetry (every 2 seconds).
+- **1-Click Policy Switcher**: Switch between `Smart Mask`, `Strict Block`, and `Audit Only` (`POST /api/policy`).
+- **Custom Secret Keywords**: Add company/project names to `PrivacyVault` (`POST /api/custom-secret`) with zero raw-secret logging.
+- **Connect Your Tools in 10 Seconds**: One-click copy for `OPENAI_BASE_URL` and Claude Desktop / Cursor MCP JSON.
+
+### H) Experimental Edge Gateway (`Bolt` — Optional)
 
 An experimental async gateway integration using `Bolt` (`8088 -> 8090` + SSE alerts) is included in `edge/bolt_gateway.ring`. For production deployments today, running `sentinel_server.ring --upstream` behind NGINX/Caddy is the recommended stable topology.
 
@@ -208,7 +247,11 @@ MadarSentinel/
 │   ├── security_extractor.ring   # Recursive %XX Hex/URL-safe Base64 decode + PCRE2
 │   ├── behavioral_dataframe.ring # RingTensor burst analysis + TTL IP Ban + RFC 1918 guard
 │   ├── threat_radar.ring         # BGE-M3 + MadarVectorDB + TwoTierMemory
-│   └── tarpit_engine.ring        # Synthetic honeypot & deception response generator
+│   ├── tarpit_engine.ring        # Synthetic honeypot & deception response generator
+│   ├── privacy_vault.ring        # Bounded per-session PII/Secret redaction & re-hydration
+│   └── html_sanitizer.ring       # Indirect prompt injection & stealth HTML/Unicode cleaner
+├── mcp/
+│   └── mcp_guard.ring            # Ring_MCP_SDK Tool-Call Firewall & Tool-Result Shield
 ├── skills/                       # Scoped Tier 2 defensive classification prompts
 ├── threat_kb/                    # Vector KB seeder (seed_kb.ring) & .vec/.idx/.meta files
 ├── edge/
@@ -219,5 +262,10 @@ MadarSentinel/
     ├── test_hardening.ring       # Bypass-resistance & AllowCache verification suite
     ├── test_tier0_tier1.ring     # Tier 0 & Tier 1 unit tests
     ├── test_sentinel_app.ring    # End-to-end & Tarpit verification
+    ├── test_httplib_madar.ring   # RingHTTPLib Request introspection & Client Result tests
+    ├── test_privacy_vault.ring   # PrivacyVault redaction, Luhn & JSON re-hydration tests
+    ├── test_html_sanitizer.ring  # HtmlSanitizer indirect injection & stealth CSS/Unicode tests
+    ├── test_mcp_guard.ring       # McpSecurityMiddleware path, burst & tool-shield tests
+    ├── test_outbound_proxy.ring  # Live Outbound AI Proxy, SSE delta & SOC API tests
     └── red_vs_blue_sim.ring      # Adversarial LLM simulation harness
 ```

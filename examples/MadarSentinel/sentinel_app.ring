@@ -28,6 +28,7 @@ class SentinelApp {
     oContextMgr     = NULL
 
     bFastMode       = true
+    cPolicyMode     = "smart-mask"
     bHasLLM         = false
     cSkillPromptInj = ""
     cSkillApiRecon  = ""
@@ -154,14 +155,25 @@ class SentinelApp {
         return makeResult("ALLOW", 1, cCategory, nConfidence, cPath, nStartNs)
     }
 
+    func setPolicyMode(cMode) {
+        cLow = lower(trim(cMode))
+        if cLow = "smart-mask" or cLow = "strict-block" or cLow = "audit-only" {
+            cPolicyMode = cLow
+            return true
+        }
+        return false
+    }
+
     func getStatusJSON() {
         cMode = "full-cognitive"
         if bFastMode { cMode = "fast-mode" }
-        return '{"status":"healthy","mode":"' + cMode + '","vector_db":' + oRadar.bHasVectorDB +
+        return '{"status":"healthy","mode":"' + cMode + '","policy_mode":"' + cPolicyMode + '","vector_db":' + oRadar.bHasVectorDB +
             ',"llm_active":' + bHasLLM + ',"total_requests":' + nTotalReqs +
             ',"allowed":' + nAllowedReqs + ',"tarpit":' + nTarpitReqs +
             ',"blocked":' + nBlockedReqs + ',"secrets_redacted":' + nSecretsRedacted +
-            ',"injections_cleaned":' + nInjectionsCleaned + ',"base_kb_count":' + oRadar.baseCount() +
+            ',"injections_cleaned":' + nInjectionsCleaned +
+            ',"custom_secrets_count":' + len(oVault.aCustomSecrets) +
+            ',"base_kb_count":' + oRadar.baseCount() +
             ',"working_kb_count":' + oRadar.workingCount() + '}'
     }
 

@@ -63,10 +63,12 @@ func main() {
     oServer = new Server()
 
     # Protected Internal Sentinel Endpoints
-    oServer.route(:Get,  "/_sentinel/soc", :handleSocDashboard)
-    oServer.route(:Get,  "/api/status",    :handleStatus)
-    oServer.route(:Get,  "/api/incidents", :handleIncidents)
-    oServer.route(:Post, "/api/inspect",   :handleInspect)
+    oServer.route(:Get,  "/_sentinel/soc",    :handleSocDashboard)
+    oServer.route(:Get,  "/api/status",       :handleStatus)
+    oServer.route(:Get,  "/api/incidents",    :handleIncidents)
+    oServer.route(:Post, "/api/inspect",      :handleInspect)
+    oServer.route(:Post, "/api/custom-secret",:handleAddCustomSecret)
+    oServer.route(:Post, "/api/policy",       :handleSetPolicy)
     oServer.route(:Get, "/favicon.ico", func { 
                 oServer.response().setStatus(204);
                 oServer.setContent("", "text/plain") 
@@ -111,15 +113,46 @@ func handleSocDashboard() {
 }
 
 func handleStatus() {
-    if not verifySecret() { return }
+    if not verifySecretOrQuery() { return }
     oServer.response().setStatus(200)
     oServer.setContent(oApp.getStatusJSON(), "application/json")
 }
 
 func handleIncidents() {
-    if not verifySecret() { return }
+    if not verifySecretOrQuery() { return }
     oServer.response().setStatus(200)
     oServer.setContent(oApp.getIncidentsJSON(), "application/json")
+}
+
+func handleAddCustomSecret() {
+    if not verifySecretOrQuery() { return }
+    cBody = trim(oServer.request().body())
+    aReq = []
+    try { aReq = json2list(cBody) catch }
+    cTerm = trim(getField(aReq, "term", ""))
+    if len(cTerm) < 3 {
+        oServer.response().setStatus(400)
+        oServer.setContent('{"status":"error","message":"Term must be at least 3 characters"}', "application/json")
+        return
+    }
+    oApp.oVault.addCustomSecret(cTerm)
+    oServer.response().setStatus(200)
+    oServer.setContent('{"status":"ok","custom_secrets_count":' + len(oApp.oVault.aCustomSecrets) + '}', "application/json")
+}
+
+func handleSetPolicy() {
+    if not verifySecretOrQuery() { return }
+    cBody = trim(oServer.request().body())
+    aReq = []
+    try { aReq = json2list(cBody) catch }
+    cPol = getField(aReq, "policy", "")
+    if not oApp.setPolicyMode(cPol) {
+        oServer.response().setStatus(400)
+        oServer.setContent('{"status":"error","message":"Invalid policy (use smart-mask, strict-block, audit-only)"}', "application/json")
+        return
+    }
+    oServer.response().setStatus(200)
+    oServer.setContent('{"status":"ok","policy_mode":"' + oApp.cPolicyMode + '"}', "application/json")
 }
 
 func handleInspect() {
@@ -321,9 +354,19 @@ func handleOutboundAiCommon(cMethod, cPayload) {
     bWantsStream = false
     if len(cPayload) > 0 {
         aRed = oApp.oVault.redact(cPayload, cSessionId)
-        cRedactedPayload = aRed[1]
         if aRed[2] > 0 {
-            oApp.recordRedaction(aRed[2], aRed[3])
+            if oApp.cPolicyMode = "strict-block" {
+                oApp.recordRedaction(aRed[2], aRed[3])
+                oServer.response().setStatus(403)
+                oServer.setContent('{"error":"Blocked by MadarSentinel (strict-block): Sensitive secret detected in outbound prompt"}', "application/json")
+                return
+            elseif oApp.cPolicyMode = "smart-mask"
+                cRedactedPayload = aRed[1]
+                oApp.recordRedaction(aRed[2], aRed[3])
+            else
+                # audit-only: record count/category without modifying payload
+                oApp.recordRedaction(aRed[2], aRed[3])
+            }
         }
         if substr(cRedactedPayload, '"stream":true') > 0 or substr(cRedactedPayload, '"stream": true') > 0 {
             bWantsStream = true
@@ -419,8 +462,14 @@ func handleOutboundAiCommon(cMethod, cPayload) {
     bIsJsonResp = (substr(lower(cRespCT), "application/json") > 0)
     cFinalBody = oApp.oVault.rehydrate(cRespBody, cSessionId, bIsJsonResp)
     if bWantsStream and nRespStatus >= 200 and nRespStatus < 300 {
+        # Convert OpenAI completion JSON ("message" -> "delta") for OpenAI SDK / Cursor streaming
+        cStreamChunk = substr(cFinalBody, '"message":', '"delta":')
+        cStreamChunk = substr(cStreamChunk, '"message" :', '"delta":')
+        cStreamChunk = substr(cStreamChunk, '"chat.completion"', '"chat.completion.chunk"')
         cLF = char(10)
-        cFinalBody = "data: " + cFinalBody + cLF + cLF + "data: [DONE]" + cLF + cLF
+        cStreamChunk = substr(cStreamChunk, char(13), "")
+        cStreamChunk = substr(cStreamChunk, cLF, " ")
+        cFinalBody = "data: " + cStreamChunk + cLF + cLF + "data: [DONE]" + cLF + cLF
         cRespCT = "text/event-stream; charset=utf-8"
     }
     oServer.response().setStatus(nRespStatus)
@@ -430,22 +479,56 @@ func handleOutboundAiCommon(cMethod, cPayload) {
 func buildDashboardHTML() {
     cStatus = oApp.getStatusJSON()
     cIncidents = oApp.getIncidentsJSON()
+    cBaseUrl = f"http://127.0.0.1:{nPort}/v1"
+    cMcpJson = '{"mcpServers":{"madar-sentinel":{"command":"ring","args":["examples/MadarSentinel/mcp/mcp_guard.ring","--policy","smart-mask"]}}}'
     cHtml = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>MadarSentinel SOC Dashboard</title>' +
-        '<meta http-equiv="refresh" content="3">' +
         '<style>body{font-family:system-ui,sans-serif;background:#0b1120;color:#e2e8f0;margin:0;padding:24px;}' +
-        '.card{background:#1e293b;border:1px solid #334155;border-radius:12px;padding:24px;max-width:960px;margin:0 auto;}' +
-        'h1,h2{margin-top:0;color:#38bdf8;}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:16px 0;}' +
+        '.card{background:#1e293b;border:1px solid #334155;border-radius:12px;padding:24px;max-width:1040px;margin:0 auto 20px;}' +
+        'h1,h2,h3{margin-top:0;color:#38bdf8;}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:16px 0;}' +
         '.stat{background:#0f172a;padding:14px;border-radius:8px;border:1px solid #334155;}' +
         '.stat-label{font-size:12px;color:#94a3b8;}.stat-val{font-size:22px;font-weight:700;color:#38bdf8;margin-top:4px;}' +
+        '.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0;}' +
+        'input[type=text]{background:#0f172a;color:#e2e8f0;border:1px solid #475569;border-radius:8px;padding:8px 12px;flex:1;min-width:220px;}' +
+        'button{background:#0284c7;color:#fff;border:none;border-radius:8px;padding:8px 14px;cursor:pointer;font-weight:600;}' +
+        'button:hover{background:#0369a1;}button.active{background:#10b981;}button.warn{background:#ef4444;}' +
         'pre{background:#0f172a;padding:14px;border-radius:8px;overflow-x:auto;color:#34d399;font-size:13px;}</style></head><body>' +
-        '<div class="card"><h1>MadarSentinel - Autonomous API Firewall (Live SOC)</h1><div class="grid">' +
-        f'<div class="stat"><div class="stat-label">Total Requests</div><div class="stat-val">{oApp.nTotalReqs}</div></div>' +
-        f'<div class="stat"><div class="stat-label">Allowed</div><div class="stat-val">{oApp.nAllowedReqs}</div></div>' +
-        f'<div class="stat"><div class="stat-label">Tarpit Trapped</div><div class="stat-val">{oApp.nTarpitReqs}</div></div>' +
-        f'<div class="stat"><div class="stat-label">Blocked</div><div class="stat-val">{oApp.nBlockedReqs}</div></div>' +
-        f'<div class="stat"><div class="stat-label">Secrets Redacted</div><div class="stat-val">{oApp.nSecretsRedacted}</div></div>' +
-        f'<div class="stat"><div class="stat-label">Injections Cleaned</div><div class="stat-val">{oApp.nInjectionsCleaned}</div></div>' +
-        f'</div><h2>Runtime Status</h2><pre>{cStatus}</pre>' +
-        f'<h2>Recent Threat Incidents</h2><pre>{cIncidents}</pre></div></body></html>'
+        '<div class="card"><h1>MadarSentinel - Autonomous AI Firewall (Live SOC)</h1>' +
+        '<div class="row"><span><strong>Protection Policy:</strong></span>' +
+        '<button id="btn-smart-mask" onclick="setPolicy(' + "'" + 'smart-mask' + "'" + ')">Smart Mask</button>' +
+        '<button id="btn-strict-block" onclick="setPolicy(' + "'" + 'strict-block' + "'" + ')">Strict Block</button>' +
+        '<button id="btn-audit-only" onclick="setPolicy(' + "'" + 'audit-only' + "'" + ')">Audit Only</button>' +
+        '<span id="policy-msg" style="color:#94a3b8;font-size:13px;"></span></div>' +
+        '<div class="grid">' +
+        f'<div class="stat"><div class="stat-label">Total Requests</div><div class="stat-val" id="s-total">{oApp.nTotalReqs}</div></div>' +
+        f'<div class="stat"><div class="stat-label">Allowed</div><div class="stat-val" id="s-allow">{oApp.nAllowedReqs}</div></div>' +
+        f'<div class="stat"><div class="stat-label">Tarpit Trapped</div><div class="stat-val" id="s-tarpit">{oApp.nTarpitReqs}</div></div>' +
+        f'<div class="stat"><div class="stat-label">Blocked</div><div class="stat-val" id="s-block">{oApp.nBlockedReqs}</div></div>' +
+        f'<div class="stat"><div class="stat-label">Secrets Redacted</div><div class="stat-val" id="s-redact">{oApp.nSecretsRedacted}</div></div>' +
+        f'<div class="stat"><div class="stat-label">Injections Cleaned</div><div class="stat-val" id="s-inj">{oApp.nInjectionsCleaned}</div></div>' +
+        '</div>' +
+        '<h3>Custom Secret Keywords (Zero-Secret-Logging Vault)</h3>' +
+        '<div class="row"><input type="text" id="custom-term" placeholder="Enter company, project, or client name to auto-redact...">' +
+        '<button onclick="addCustomSecret()">Add Secret</button>' +
+        f'<span id="custom-count" style="color:#34d399;font-size:13px;">Active custom terms: {len(oApp.oVault.aCustomSecrets)}</span></div>' +
+        '</div>' +
+        '<div class="card"><h2>Connect Your Tools in 10 Seconds</h2>' +
+        '<p style="color:#94a3b8;font-size:14px;">Point Cursor, VS Code Continue, OpenWebUI, or OpenAI SDK to your local AI Bodyguard:</p>' +
+        f'<div class="row"><pre id="env-cmd" style="flex:1;margin:0;">OPENAI_BASE_URL={cBaseUrl}</pre>' +
+        '<button onclick="copyText(' + "'" + 'env-cmd' + "'" + ',this)">Copy Base URL</button></div>' +
+        '<p style="color:#94a3b8;font-size:14px;margin-top:14px;">Claude Desktop / Cursor MCP Config (<code>mcp_guard.ring</code>):</p>' +
+        f'<div class="row"><pre id="mcp-cfg" style="flex:1;margin:0;">{cMcpJson}</pre>' +
+        '<button onclick="copyText(' + "'" + 'mcp-cfg' + "'" + ',this)">Copy MCP JSON</button></div></div>' +
+        '<div class="card"><h2>Runtime Status</h2><pre id="status-pre">' + cStatus + '</pre>' +
+        '<h2>Recent Threat & Redaction Events</h2><pre id="inc-pre">' + cIncidents + '</pre></div>' +
+        '<script>' +
+        'const qSec=new URLSearchParams(location.search).get("secret")||"";' +
+        'function apiUrl(p){return p+(qSec?"?secret="+encodeURIComponent(qSec):"");}' +
+        'function copyText(id,btn){const t=document.getElementById(id).textContent;navigator.clipboard.writeText(t).then(()=>{const o=btn.textContent;btn.textContent="Copied!";setTimeout(()=>btn.textContent=o,1500);});}' +
+        'function highlightPolicy(m){["smart-mask","strict-block","audit-only"].forEach(k=>{const b=document.getElementById("btn-"+k);if(b)b.className=(k===m?"active":"");});}' +
+        'async function setPolicy(m){const r=await fetch(apiUrl("/api/policy"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({policy:m})});if(r.ok){const d=await r.json();highlightPolicy(d.policy_mode);document.getElementById("policy-msg").textContent="Active: "+d.policy_mode;}}' +
+        'async function addCustomSecret(){const inp=document.getElementById("custom-term");const term=inp.value.trim();if(term.length<3)return;const r=await fetch(apiUrl("/api/custom-secret"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({term})});if(r.ok){const d=await r.json();inp.value="";document.getElementById("custom-count").textContent="Active custom terms: "+d.custom_secrets_count;}}' +
+        'async function refreshSOC(){try{const [sR,iR]=await Promise.all([fetch(apiUrl("/api/status")),fetch(apiUrl("/api/incidents"))]);if(sR.ok){const s=await sR.json();document.getElementById("s-total").textContent=s.total_requests;document.getElementById("s-allow").textContent=s.allowed;document.getElementById("s-tarpit").textContent=s.tarpit;document.getElementById("s-block").textContent=s.blocked;document.getElementById("s-redact").textContent=s.secrets_redacted;document.getElementById("s-inj").textContent=s.injections_cleaned;document.getElementById("custom-count").textContent="Active custom terms: "+s.custom_secrets_count;highlightPolicy(s.policy_mode);document.getElementById("status-pre").textContent=JSON.stringify(s,null,2);}if(iR.ok){const inc=await iR.json();document.getElementById("inc-pre").textContent=JSON.stringify(inc,null,2);}}catch(e){}}' +
+        'highlightPolicy("' + oApp.cPolicyMode + '");setInterval(refreshSOC,2000);' +
+        '</script></body></html>'
     return cHtml
 }

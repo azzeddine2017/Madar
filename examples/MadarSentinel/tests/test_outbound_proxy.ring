@@ -87,13 +87,30 @@ func runProxyClientTest() {
     assertTrue("Client received re-hydrated API key", substr(cBody, cSecretKey) > 0)
     assertTrue("Client received re-hydrated email", substr(cBody, cEmail) > 0)
 
-    # Fix 5: stream:true compatibility (wrapped cleanly in SSE frame)
+    # Fix 5: stream:true compatibility (wrapped cleanly in SSE frame with "delta")
     cStreamPayload = '{"model":"gpt-4o-mini","stream":true,"messages":[{"role":"user","content":"Key ' + cSecretKey + '"}]}'
     oResStream = oCli.post_response("/v1/chat/completions", cStreamPayload, "application/json")
     assertTrue("Stream proxy returned HTTP 200", oResStream.status() = 200)
     assertTrue("Stream Content-Type is text/event-stream", substr(lower(oResStream.get_header_value("Content-Type")), "text/event-stream") > 0)
     assertTrue("Stream body has SSE data: and [DONE]", substr(oResStream.body(), "data: ") > 0 and substr(oResStream.body(), "data: [DONE]") > 0)
+    assertTrue("Stream chunk uses delta instead of message", substr(oResStream.body(), '"delta":') > 0 and substr(oResStream.body(), '"message":') = 0)
     assertTrue("Stream body re-hydrated API key", substr(oResStream.body(), cSecretKey) > 0)
+
+    # Interactive SOC + Custom Secret + Policy Switcher APIs
+    oResSoc = oCli.get_response("/_sentinel/soc?secret=madar-sentinel-dev-secret")
+    assertTrue("SOC dashboard returns 200", oResSoc.status() = 200)
+    assertTrue("SOC dashboard has no meta refresh", substr(oResSoc.body(), "http-equiv=" + '"' + "refresh") = 0)
+    assertTrue("SOC dashboard has fetch refreshSOC and OPENAI_BASE_URL", substr(oResSoc.body(), "refreshSOC") > 0 and substr(oResSoc.body(), "OPENAI_BASE_URL") > 0)
+
+    oResCS = oCli.post_response("/api/custom-secret?secret=madar-sentinel-dev-secret", '{"term":"AcmeSecretProject"}', "application/json")
+    assertTrue("Custom secret API returns 200", oResCS.status() = 200)
+    assertTrue("Custom secret count incremented", substr(oResCS.body(), '"custom_secrets_count":1') > 0)
+
+    oResPol = oCli.post_response("/api/policy?secret=madar-sentinel-dev-secret", '{"policy":"strict-block"}', "application/json")
+    assertTrue("Policy switch to strict-block returns 200", oResPol.status() = 200)
+    oResBlocked = oCli.post_response("/v1/chat/completions", cPayload, "application/json")
+    assertTrue("strict-block blocks outbound secret with 403", oResBlocked.status() = 403)
+    oCli.post_response("/api/policy?secret=madar-sentinel-dev-secret", '{"policy":"smart-mask"}', "application/json")
 
     ? f"Summary: {nPassed} passed, {nFailed} failed"
     if nFailed > 0 { shutdown(1) }
