@@ -4,6 +4,7 @@
 *              local re-hydration, and strict zero-secret-logging invariant.
 */
 
+load "jsonlib.ring"
 load "sentinel_app.ring"
 
 nPassed = 0
@@ -60,6 +61,30 @@ func main() {
     assertTrue("Incidents JSON has ZERO OpenAI key", substr(cIncidentsJSON, cFakeOpenAI) = 0)
     assertTrue("Incidents JSON has ZERO email", substr(cIncidentsJSON, cFakeEmail) = 0)
     assertTrue("Incidents JSON has ZERO password", substr(cIncidentsJSON, "SuperSecretPass99") = 0)
+
+    # Fix 1: redactEnvSecrets must NOT corrupt unrelated substrings (testing, id=123456)
+    cSubInput = "password=test token=1234 while testing id=123456"
+    aSubRes   = oVault.redact(cSubInput, "sess_sub")
+    assertTrue("testing preserved intact", substr(aSubRes[1], "testing") > 0)
+    assertTrue("id=123456 preserved intact", substr(aSubRes[1], "id=123456") > 0)
+    assertTrue("password=test masked", substr(aSubRes[1], "password=[[SEC_PASS_") > 0)
+
+    # Fix 2: rehydrate(..., true) escapes multiline PRIVKEY for valid JSON
+    cJsonWithToken = '{"key":"' + oVault.redact(cFakePrivKey, "sess_json")[1] + '"}'
+    cRehydratedJson = oVault.rehydrate(cJsonWithToken, "sess_json", true)
+    bParsedOk = false
+    try
+        aParsed = json2list(cRehydratedJson)
+        bParsedOk = islist(aParsed)
+    catch
+        bParsedOk = false
+    done
+    assertTrue("JSON-escaped rehydrate produces valid parseable JSON", bParsedOk)
+
+    # Fix 3: 19-digit nanosecond timestamp / Snowflake ID is NOT redacted as credit card
+    cNanoTs = "1734237000123456006"  # 19-digit number
+    aTsRes  = oVault.redact("ts=" + cNanoTs, "sess_ts")
+    assertTrue("19-digit timestamp not redacted as card", substr(aTsRes[1], cNanoTs) > 0)
 
     ? f"Summary: {nPassed} passed, {nFailed} failed"
     if nFailed > 0 { shutdown(1) }

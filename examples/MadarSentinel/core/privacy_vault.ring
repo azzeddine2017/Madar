@@ -36,7 +36,7 @@ class PrivacyVault {
         oRxJWT       = new RegEx("\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b", 0)
         oRxEnvSecret = new RegEx('(?im)\b[A-Za-z0-9_]*(?:password|passwd|secret|api_key|token|db_pass)\s*[:=]\s*["' + "'" + ']?([^\s"' + "'" + ',;\n\r]{4,})["' + "'" + ']?', 0)
         oRxEmail     = new RegEx("\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b", 0)
-        oRxCardCand  = new RegEx("\b(?:\d[ -]?){13,19}\b", 0)
+        oRxCardCand  = new RegEx("\b(?:\d[ -]?){13,16}\b", 0)
     }
 
     /*
@@ -109,7 +109,7 @@ class PrivacyVault {
     * Description: Restores [[SEC_...]] placeholders back to original values
     *              for cSessionId locally.
     */
-    func rehydrate(cResponseText, cSessionId = "default") {
+    func rehydrate(cResponseText, cSessionId = "default", bJsonEscape = false) {
         if not isstring(cResponseText) or len(cResponseText) = 0 {
             return cResponseText
         }
@@ -128,7 +128,35 @@ class PrivacyVault {
         aEntries = aSessions[nSessIdx][4]
         for aEntry in aEntries {
             if aEntry[3] > nNow and substr(cOut, aEntry[1]) > 0 {
-                cOut = substr(cOut, aEntry[1], aEntry[2])
+                cRepl = aEntry[2]
+                if bJsonEscape {
+                    cRepl = jsonEscapeValue(cRepl)
+                }
+                cOut = substr(cOut, aEntry[1], cRepl)
+            }
+        }
+        return cOut
+    }
+
+    func jsonEscapeValue(cStr) {
+        if not isstring(cStr) or len(cStr) = 0 { return "" }
+        cOut = ""
+        nLen = len(cStr)
+        for i = 1 to nLen {
+            ch = cStr[i]
+            nCode = ascii(ch)
+            if ch = "\" {
+                cOut += "\\"
+            elseif ch = '"'
+                cOut += '\"'
+            elseif nCode = 10
+                cOut += "\n"
+            elseif nCode = 13
+                cOut += "\r"
+            elseif nCode = 9
+                cOut += "\t"
+            else
+                cOut += ch
             }
         }
         return cOut
@@ -203,14 +231,21 @@ class PrivacyVault {
             if nSep = 0 { nSep = substr(cFull, ":") }
             if nSep > 0 {
                 cVal = trim(substr(cFull, nSep + 1))
-                # Strip surrounding quotes if any
+                # Strip surrounding quotes or JSON-escaped quotes if any
                 if len(cVal) >= 2 and ((left(cVal, 1) = '"' and right(cVal, 1) = '"') or (left(cVal, 1) = "'" and right(cVal, 1) = "'")) {
                     cVal = substr(cVal, 2, len(cVal) - 2)
                 }
+                if len(cVal) >= 1 and left(cVal, 1) = "\" {
+                    cVal = substr(cVal, 2)
+                }
+                if len(cVal) >= 1 and right(cVal, 1) = "\" {
+                    cVal = left(cVal, len(cVal) - 1)
+                }
                 if len(cVal) >= 4 and left(cVal, 6) != "[[SEC_" {
-                    if substr(cOut, cVal) > 0 {
+                    if substr(cFull, cVal) > 0 and substr(cOut, cFull) > 0 {
                         cToken = storeAndGetPlaceholder(nSessIdx, "PASS", cVal, nNow)
-                        cOut = substr(cOut, cVal, cToken)
+                        cMaskedPair = substr(cFull, cVal, cToken)
+                        cOut = substr(cOut, cFull, cMaskedPair)
                         recordMaskStat(aCounters, "PASS")
                     }
                 }

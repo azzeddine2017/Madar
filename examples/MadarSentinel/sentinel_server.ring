@@ -300,9 +300,9 @@ func handleOutboundAiPost() {
 }
 
 /*
-* Function: handleOutboundAiCommon
-* Description: Outbound AI Privacy Proxy (/v1/*). Redacts local secrets/PII
-*              before forwarding to cloud AI, inspects response, and re-hydrates.
+# Function: handleOutboundAiCommon
+# Description: Outbound AI Privacy Proxy (/v1/*). Redacts local secrets/PII
+#              before forwarding to cloud AI, inspects response, and re-hydrates.
 */
 func handleOutboundAiCommon(cMethod, cPayload) {
     oReq = oServer.request()
@@ -318,11 +318,17 @@ func handleOutboundAiCommon(cMethod, cPayload) {
 
     # 1. Redact outbound prompt secrets/PII (strict zero-secret-logging)
     cRedactedPayload = cPayload
+    bWantsStream = false
     if len(cPayload) > 0 {
         aRed = oApp.oVault.redact(cPayload, cSessionId)
         cRedactedPayload = aRed[1]
         if aRed[2] > 0 {
             oApp.recordRedaction(aRed[2], aRed[3])
+        }
+        if substr(cRedactedPayload, '"stream":true') > 0 or substr(cRedactedPayload, '"stream": true') > 0 {
+            bWantsStream = true
+            cRedactedPayload = substr(cRedactedPayload, '"stream":true', '"stream":false')
+            cRedactedPayload = substr(cRedactedPayload, '"stream": true', '"stream": false')
         }
     }
 
@@ -355,6 +361,7 @@ func handleOutboundAiCommon(cMethod, cPayload) {
             }
             curl_easy_setopt(oCurl, CURLOPT_HTTPHEADER, oHdrs)
             curl_easy_setopt(oCurl, CURLOPT_URL, cUrl + cFullUri)
+            curl_easy_setopt(oCurl, CURLOPT_TIMEOUT, 60)
             if cMethod = "POST" {
                 curl_easy_setopt(oCurl, CURLOPT_POST, 1)
                 curl_easy_setopt(oCurl, CURLOPT_POSTFIELDS, cRedactedPayload)
@@ -368,6 +375,9 @@ func handleOutboundAiCommon(cMethod, cPayload) {
             cHostPort = substr(cAiTarget, "http://", "")
             if right(cHostPort, 1) = "/" { cHostPort = left(cHostPort, len(cHostPort) - 1) }
             oCli = new Client(cHostPort)
+            if substr(lower(cAuthHdr), "bearer ") = 1 {
+                oCli.set_bearer_token_auth(trim(substr(cAuthHdr, 8)))
+            }
             if cMethod = "GET" {
                 oRes = oCli.get_response(cFullUri)
             else
@@ -405,8 +415,14 @@ func handleOutboundAiCommon(cMethod, cPayload) {
         }
     }
 
-    # 4. Re-hydrate local placeholders back to original secrets
-    cFinalBody = oApp.oVault.rehydrate(cRespBody, cSessionId)
+    # 4. Re-hydrate local placeholders back to original secrets (JSON-escaped for JSON responses)
+    bIsJsonResp = (substr(lower(cRespCT), "application/json") > 0)
+    cFinalBody = oApp.oVault.rehydrate(cRespBody, cSessionId, bIsJsonResp)
+    if bWantsStream and nRespStatus >= 200 and nRespStatus < 300 {
+        cLF = char(10)
+        cFinalBody = "data: " + cFinalBody + cLF + cLF + "data: [DONE]" + cLF + cLF
+        cRespCT = "text/event-stream; charset=utf-8"
+    }
     oServer.response().setStatus(nRespStatus)
     oServer.setContent(cFinalBody, cRespCT)
 }

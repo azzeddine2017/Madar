@@ -6,6 +6,7 @@
 */
 
 load "httplib.ring"
+load "libcurl.ring"
 load "jsonlib.ring"
 
 nMockPort   = 3001
@@ -35,11 +36,16 @@ func runMockAiServer() {
         # Echo back the exact prompt content so we can verify both:
         # 1) Cloud saw ONLY [[SEC_...]] placeholders
         # 2) Proxy re-hydrated placeholders back to real values for client
+        cAuthHdr = ""
+        if oMockSrv.request().has_header("Authorization") {
+            cAuthHdr = oMockSrv.request().get_header_value("Authorization")
+        }
         bSawRaw  = (substr(cBody, "sk-live-secret") > 0) or (substr(cBody, "user@company.com") > 0)
         bSawMask = (substr(cBody, "[[SEC_APIKEY_") > 0) and (substr(cBody, "[[SEC_EMAIL_") > 0)
         cSafeEcho = substr(cBody, '"', "'")
         aResp = [
             ["id", "chatcmpl-mock-1"],
+            ["auth_received", cAuthHdr],
             ["cloud_saw_raw_secret", bSawRaw],
             ["cloud_saw_placeholder", bSawMask],
             ["choices", [[["message", [["role", "assistant"], ["content", "Echo: " + cSafeEcho]]]]]]
@@ -62,6 +68,7 @@ func runProxyClientTest() {
     cPayload   = '{"model":"gpt-4o-mini","messages":[{"role":"user","content":"My key is ' + cSecretKey + ' and email is ' + cEmail + '"}]}'
 
     oCli = new Client(f"127.0.0.1:{nProxyPort}")
+    oCli.set_bearer_token_auth("mock-test-token")
     oRes = oCli.post_response("/v1/chat/completions", cPayload, "application/json")
 
     assertTrue("Proxy returned valid response", oRes.is_valid())
@@ -71,12 +78,22 @@ func runProxyClientTest() {
     aJson = json2list(cBody)
     nSawRaw  = getField(aJson, "cloud_saw_raw_secret", 1)
     nSawMask = getField(aJson, "cloud_saw_placeholder", 0)
+    cAuthRec = getField(aJson, "auth_received", "")
+    assertTrue("HTTP Bearer token forwarded to AI target", cAuthRec = "Bearer mock-test-token")
     assertTrue("Mock cloud NEVER saw raw secret", nSawRaw = 0)
     assertTrue("Mock cloud saw [[SEC_...]] placeholder", nSawMask = 1)
 
     # Client receives re-hydrated secrets locally
     assertTrue("Client received re-hydrated API key", substr(cBody, cSecretKey) > 0)
     assertTrue("Client received re-hydrated email", substr(cBody, cEmail) > 0)
+
+    # Fix 5: stream:true compatibility (wrapped cleanly in SSE frame)
+    cStreamPayload = '{"model":"gpt-4o-mini","stream":true,"messages":[{"role":"user","content":"Key ' + cSecretKey + '"}]}'
+    oResStream = oCli.post_response("/v1/chat/completions", cStreamPayload, "application/json")
+    assertTrue("Stream proxy returned HTTP 200", oResStream.status() = 200)
+    assertTrue("Stream Content-Type is text/event-stream", substr(lower(oResStream.get_header_value("Content-Type")), "text/event-stream") > 0)
+    assertTrue("Stream body has SSE data: and [DONE]", substr(oResStream.body(), "data: ") > 0 and substr(oResStream.body(), "data: [DONE]") > 0)
+    assertTrue("Stream body re-hydrated API key", substr(oResStream.body(), cSecretKey) > 0)
 
     ? f"Summary: {nPassed} passed, {nFailed} failed"
     if nFailed > 0 { shutdown(1) }
