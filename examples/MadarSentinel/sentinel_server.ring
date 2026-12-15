@@ -8,12 +8,15 @@
 */
 
 load "httplib.ring"
+load "libcurl.ring"
 load "jsonlib.ring"
 load "sentinel_app.ring"
 
 cSentinelSecret = "madar-sentinel-dev-secret"
 nPort           = 8090
 cUpstreamTarget = ""
+cAiTarget       = ""
+bOutboundAi     = false
 bTrustProxy     = false
 oApp            = NULL
 oServer         = NULL
@@ -40,6 +43,13 @@ func main() {
             cUpstreamTarget = trim(sysargv[i + 1])
             cUpstreamTarget = substr(cUpstreamTarget, "http://", "")
         }
+        if cArg = "--outbound-ai" {
+            bOutboundAi = true
+        }
+        if cArg = "--ai-target" and i < nArgs {
+            cAiTarget = trim(sysargv[i + 1])
+            bOutboundAi = true
+        }
     }
 
     cEnvSecret = trim(sysget("MADAR_SENTINEL_SECRET"))
@@ -61,6 +71,11 @@ func main() {
                 oServer.response().setStatus(204);
                 oServer.setContent("", "text/plain") 
                 })
+    if bOutboundAi and len(cAiTarget) > 0 {
+        # OpenAI-compatible Outbound AI Privacy & Injection Proxy (/v1/*)
+        oServer.route(:Get,  "/v1/.*", :handleOutboundAiGet)
+        oServer.route(:Post, "/v1/.*", :handleOutboundAiPost)
+    }
     if len(cUpstreamTarget) > 0 {
         # Reverse Proxy Catch-All for Protected Upstream App (including /)
         oServer.route(:Get,  "/",   :handleProxyGet)
@@ -79,6 +94,9 @@ func main() {
     ? f"  SOC Dashboard: http://127.0.0.1:{nPort}/_sentinel/soc?secret={cSentinelSecret}"
     if len(cUpstreamTarget) > 0 {
         ? f"  Reverse Proxy Upstream: http://{cUpstreamTarget} (trust-proxy={bTrustProxy})"
+    }
+    if bOutboundAi and len(cAiTarget) > 0 {
+        ? f"  Outbound AI Bodyguard: /v1/* -> {cAiTarget}"
     }
     ? "===================================================================="
 
@@ -272,6 +290,127 @@ func getField(aMap, cKey, cDefault) {
     return cDefault
 }
 
+func handleOutboundAiGet() {
+    handleOutboundAiCommon("GET", "")
+}
+
+func handleOutboundAiPost() {
+    cBody = oServer.request().body()
+    handleOutboundAiCommon("POST", cBody)
+}
+
+/*
+* Function: handleOutboundAiCommon
+* Description: Outbound AI Privacy Proxy (/v1/*). Redacts local secrets/PII
+*              before forwarding to cloud AI, inspects response, and re-hydrates.
+*/
+func handleOutboundAiCommon(cMethod, cPayload) {
+    oReq = oServer.request()
+    cFullUri = oReq.target()
+    if len(cFullUri) = 0 { cFullUri = oReq.path() }
+    if len(cFullUri) = 0 { cFullUri = "/v1/chat/completions" }
+
+    cSessionId = oReq.remote_addr()
+    if oReq.has_header("X-Sentinel-Session") {
+        cSessionId = oReq.get_header_value("X-Sentinel-Session")
+    }
+    if len(cSessionId) = 0 { cSessionId = "default" }
+
+    # 1. Redact outbound prompt secrets/PII (strict zero-secret-logging)
+    cRedactedPayload = cPayload
+    if len(cPayload) > 0 {
+        aRed = oApp.oVault.redact(cPayload, cSessionId)
+        cRedactedPayload = aRed[1]
+        if aRed[2] > 0 {
+            oApp.recordRedaction(aRed[2], aRed[3])
+        }
+    }
+
+    # 2. Forward redacted request to AI target
+    cAuthHdr = ""
+    if oReq.has_header("Authorization") {
+        cAuthHdr = oReq.get_header_value("Authorization")
+    }
+    cOutCT = "application/json"
+    if oReq.has_header("Content-Type") {
+        cOutCT = oReq.get_header_value("Content-Type")
+    }
+
+    nRespStatus = 200
+    cRespCT     = "application/json"
+    cRespBody   = ""
+    bOk         = false
+
+    try {
+        if left(lower(cAiTarget), 8) = "https://" {
+            # Cross-platform HTTPS forwarding via libcurl
+            oCurl = curl_easy_init()
+            oHdrs = curl_slist_append(NULL, "Content-Type: " + cOutCT)
+            if len(cAuthHdr) > 0 {
+                oHdrs = curl_slist_append(oHdrs, "Authorization: " + cAuthHdr)
+            }
+            cUrl = cAiTarget
+            if right(cUrl, 1) = "/" and left(cFullUri, 1) = "/" {
+                cUrl = left(cUrl, len(cUrl) - 1)
+            }
+            curl_easy_setopt(oCurl, CURLOPT_HTTPHEADER, oHdrs)
+            curl_easy_setopt(oCurl, CURLOPT_URL, cUrl + cFullUri)
+            if cMethod = "POST" {
+                curl_easy_setopt(oCurl, CURLOPT_POST, 1)
+                curl_easy_setopt(oCurl, CURLOPT_POSTFIELDS, cRedactedPayload)
+            }
+            cRespBody = curl_easy_perform_silent(oCurl)
+            curl_slist_free_all(oHdrs)
+            curl_easy_cleanup(oCurl)
+            bOk = true
+        else
+            # Local/HTTP forwarding via native RingHTTPLib Client
+            cHostPort = substr(cAiTarget, "http://", "")
+            if right(cHostPort, 1) = "/" { cHostPort = left(cHostPort, len(cHostPort) - 1) }
+            oCli = new Client(cHostPort)
+            if cMethod = "GET" {
+                oRes = oCli.get_response(cFullUri)
+            else
+                oRes = oCli.post_response(cFullUri, cRedactedPayload, cOutCT)
+            }
+            if oRes.is_valid() {
+                nRespStatus = oRes.status()
+                if nRespStatus <= 0 { nRespStatus = 200 }
+                cCT = oRes.get_header_value("Content-Type")
+                if len(cCT) > 0 { cRespCT = cCT }
+                cRespBody = oRes.body()
+                bOk = true
+            }
+        }
+    catch
+        bOk = false
+    }
+
+    if not bOk {
+        oServer.response().setStatus(502)
+        oServer.setContent('{"error":"AI upstream unavailable"}', "application/json")
+        return
+    }
+
+    # 3. Inspect inbound AI response for control-token / HTML injection
+    if substr(lower(cRespCT), "text/html") > 0 {
+        aCleaned = oApp.oHtmlSanitizer.clean(cRespBody)
+        cRespBody = aCleaned[1]
+        if aCleaned[2] { oApp.recordInjectionCleaned(cFullUri, aCleaned[3]) }
+    else
+        cSan = oApp.oSanitizer.sanitizeText(cRespBody)
+        if cSan != cRespBody {
+            oApp.recordInjectionCleaned(cFullUri, ["CONTROL_TOKEN_IN_AI_RESP"])
+            cRespBody = cSan
+        }
+    }
+
+    # 4. Re-hydrate local placeholders back to original secrets
+    cFinalBody = oApp.oVault.rehydrate(cRespBody, cSessionId)
+    oServer.response().setStatus(nRespStatus)
+    oServer.setContent(cFinalBody, cRespCT)
+}
+
 func buildDashboardHTML() {
     cStatus = oApp.getStatusJSON()
     cIncidents = oApp.getIncidentsJSON()
@@ -288,6 +427,8 @@ func buildDashboardHTML() {
         f'<div class="stat"><div class="stat-label">Allowed</div><div class="stat-val">{oApp.nAllowedReqs}</div></div>' +
         f'<div class="stat"><div class="stat-label">Tarpit Trapped</div><div class="stat-val">{oApp.nTarpitReqs}</div></div>' +
         f'<div class="stat"><div class="stat-label">Blocked</div><div class="stat-val">{oApp.nBlockedReqs}</div></div>' +
+        f'<div class="stat"><div class="stat-label">Secrets Redacted</div><div class="stat-val">{oApp.nSecretsRedacted}</div></div>' +
+        f'<div class="stat"><div class="stat-label">Injections Cleaned</div><div class="stat-val">{oApp.nInjectionsCleaned}</div></div>' +
         f'</div><h2>Runtime Status</h2><pre>{cStatus}</pre>' +
         f'<h2>Recent Threat Incidents</h2><pre>{cIncidents}</pre></div></body></html>'
     return cHtml

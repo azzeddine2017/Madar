@@ -88,7 +88,8 @@ if command -v cmake >/dev/null 2>&1; then
     if [ -f "$MADAR_ROOT/tools/ringpm/packages/proc/CMakeLists.txt" ]; then
         echo "  - Building proc via CMake..."
         cmake -S "$MADAR_ROOT/tools/ringpm/packages/proc" -B /tmp/build_proc \
-            -DRING_ROOT="$MADAR_ROOT" -DCMAKE_BUILD_TYPE=Release
+            -DRING_ROOT="$MADAR_ROOT" -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_FLAGS="-D_GNU_SOURCE"
         cmake --build /tmp/build_proc --parallel
         cp -f "$MADAR_ROOT/tools/ringpm/packages/proc/lib/linux/"*"/libring_proc.so" "$MADAR_ROOT/lib/" 2>/dev/null || true
         cp -f "$MADAR_ROOT/lib/libring_proc.so" "$MADAR_ROOT/bin/" 2>/dev/null || true

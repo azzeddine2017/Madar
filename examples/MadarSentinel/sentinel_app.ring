@@ -12,6 +12,8 @@ load "core/security_extractor.ring"
 load "core/behavioral_dataframe.ring"
 load "core/threat_radar.ring"
 load "core/tarpit_engine.ring"
+load "core/privacy_vault.ring"
+load "core/html_sanitizer.ring"
 
 class SentinelApp {
 
@@ -20,6 +22,8 @@ class SentinelApp {
     oBehavioral     = NULL
     oRadar          = NULL
     oTarpit         = NULL
+    oVault          = NULL
+    oHtmlSanitizer  = NULL
     oLLM            = NULL
     oContextMgr     = NULL
 
@@ -28,12 +32,14 @@ class SentinelApp {
     cSkillPromptInj = ""
     cSkillApiRecon  = ""
 
-    nTotalReqs       = 0
-    nBlockedReqs     = 0
-    nTarpitReqs      = 0
-    nAllowedReqs     = 0
-    aRecentIncidents = []
-    nMaxIncidents    = 20
+    nTotalReqs         = 0
+    nBlockedReqs       = 0
+    nTarpitReqs        = 0
+    nAllowedReqs       = 0
+    nSecretsRedacted   = 0
+    nInjectionsCleaned = 0
+    aRecentIncidents   = []
+    nMaxIncidents      = 20
 
     # Fast-Path Allow Cache (max 2000 entries, 60s TTL)
     aAllowCache      = []     # [ [cCacheKey, nExpireNs], ... ]
@@ -44,9 +50,11 @@ class SentinelApp {
         bFastMode   = bFast
         oSanitizer  = new SentinelSanitizer()
         oExtractor  = new SecurityExtractor()
-        oBehavioral = new BehavioralAnalyzer()
-        oRadar      = new ThreatRadar(cBgePath)
-        oTarpit     = new TarpitEngine()
+        oBehavioral    = new BehavioralAnalyzer()
+        oRadar         = new ThreatRadar(cBgePath)
+        oTarpit        = new TarpitEngine()
+        oVault         = new PrivacyVault()
+        oHtmlSanitizer = new HtmlSanitizer(oExtractor, oSanitizer, oRadar)
 
         loadScopedSkills()
 
@@ -152,8 +160,33 @@ class SentinelApp {
         return '{"status":"healthy","mode":"' + cMode + '","vector_db":' + oRadar.bHasVectorDB +
             ',"llm_active":' + bHasLLM + ',"total_requests":' + nTotalReqs +
             ',"allowed":' + nAllowedReqs + ',"tarpit":' + nTarpitReqs +
-            ',"blocked":' + nBlockedReqs + ',"base_kb_count":' + oRadar.baseCount() +
+            ',"blocked":' + nBlockedReqs + ',"secrets_redacted":' + nSecretsRedacted +
+            ',"injections_cleaned":' + nInjectionsCleaned + ',"base_kb_count":' + oRadar.baseCount() +
             ',"working_kb_count":' + oRadar.workingCount() + '}'
+    }
+
+    /*
+    * Function: recordRedaction
+    * Description: Logs secret redaction counts & categories ONLY (zero raw secrets).
+    */
+    func recordRedaction(nCount, aCategories) {
+        if nCount <= 0 { return }
+        nSecretsRedacted += nCount
+        cSummary = oVault.formatSummary(nCount, aCategories)
+        recordIncident("outbound_ai", "/v1/*", "REDACT", 0, cSummary)
+    }
+
+    /*
+    * Function: recordInjectionCleaned
+    * Description: Increments injection-cleaned counter and records safe reason.
+    */
+    func recordInjectionCleaned(cSource, aReasons) {
+        nInjectionsCleaned++
+        cCat = "INDIRECT_INJECTION"
+        if islist(aReasons) and len(aReasons) > 0 {
+            cCat = aReasons[1]
+        }
+        recordIncident("outbound_shield", cSource, "SANITIZED", 0, cCat)
     }
 
     func getIncidentsJSON() {
