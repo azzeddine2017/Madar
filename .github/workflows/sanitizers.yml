@@ -90,6 +90,9 @@ jobs:
           if [ -f "examples/MadarSentinel/tests/test_mcp_guard.ring" ] && [ -f "bin/load/mcp.ring" ]; then
             (cd examples/MadarSentinel && ../../bin/ring tests/test_mcp_guard.ring)
           fi
+          if [ -f "examples/MadarAegis/tests/run_all_tests.ring" ]; then
+            (cd examples/MadarAegis/tests && ../../../bin/ring run_all_tests.ring)
+          fi
 
       - name: Run LeakSanitizer Check (Memory Leaks Report)
         if: always()

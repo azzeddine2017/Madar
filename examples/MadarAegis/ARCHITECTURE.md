@@ -1,0 +1,28 @@
+# MadarAegis Architecture
+
+```mermaid
+flowchart LR
+    ENV["aegis_topology.json & Safe Env Scan"] --> DISC["TopologyAutoDiscover"]
+    DISC --> M1["[M1] SystemSelfModel (Trust Graph)"]
+    REQ["Incoming HTTP / Telemetry"] --> M2["[M2] AttackPrimitives & Normalizer"]
+    M2 --> M1
+    M1 --> M3["[M3] BehavioralRadar (EWMA + LiveAttackGraph)"]
+    M3 -->|GREEN| ALLOW["Allow / Forward Upstream & Update Baseline"]
+    M3 -->|YELLOW| WATCH["Silent Watch"]
+    M3 -->|ORANGE / RED| M4["[M4] HackerBrain (Qwen / Deterministic Fallback)"]
+    M4 -->|DECEIVE_AND_TRAP| M5["[M5] Shadow Trap + Canaries"]
+    M4 -->|CONTAIN_AND_BRIEF| M5
+    M4 -->|ALLOW_AND_LOG| ALLOW
+    M5 --> M6["[M6] SysadminCopilot (3-Tier Governance + Apply Gate)"]
+    M6 -->|Closed-Loop Calibration| M2
+    M6 -->|Harden Edges| M1
+    M1 & M2 & M3 & M6 <--> PERSIST["AegisPersistence (Atomic JSON + MadarVectorDB)"]
+```
+
+## Operational Loops
+1. **Startup Proactive Self-Audit:** `TopologyAutoDiscover` + `AegisPersistence` initialize `[M1]`..`[M6]`, then `ProactiveRedTeamer` tests `[M4]` hypotheses in an isolated Shadow Digital Twin and emits `ImmunityTickets`.
+2. **Live Reverse Proxy & Telemetry (`aegis_server.ring`):** Enforces applied gates (`Post_DNS_RFC1918_Egress_Gate`), runs `processEvent()`, diverts trapped sessions to Canary-seeded Shadow Traps, and checks upstream responses via `inspectOutbound()`.
+3. **3-Tier Human-in-the-Loop Governance (`[M6]`):**
+   - `AUTO_SAFE`: Adaptive Tarpit, Shadow Trap diversion, per-session capability revocation (`NET_OUT`, `EXEC`, `FS_WRITE`).
+   - `PROPOSE_AND_CONFIRM`: Permanent IP/user ban, global `[M1]` gate edits (`apply gate IMM-1`).
+   - `NEVER_AUTO`: Destructive deletion, stopping core services, printing raw real secret values.

@@ -1,0 +1,388 @@
+/*
+* Module: core/m4_hacker_brain.ring
+* Description: [M4] HackerBrain - 5-step Tactical Analyzer & Zero-Day Hypothesis
+*              Synthesizer. Supports optional QwenModel (CPU threads, temp=0.0,
+*              compact <=120-token prompt) with deterministic rule-based fallback.
+*              No func main() allowed in core library modules.
+*/
+
+load "stdlibcore.ring"
+load "simplejson.ring"
+
+class HackerBrain {
+
+    oLLM        = NULL
+    bHasLLM     = false
+    aValidActs  = [
+        "ALLOW_AND_LOG",
+        "SILENT_WATCH",
+        "PREEMPTIVE_GATE",
+        "DECEIVE_AND_TRAP",
+        "CONTAIN_AND_BRIEF"
+    ]
+
+    func init(cModelPath = "") {
+        if len(cModelPath) > 0 and fexists(cModelPath) {
+            try {
+                oLLM = new QwenModel(cModelPath)
+                oLLM.setGPU(0)
+                oLLM.setTemperature(0.0)
+                oLLM.setMaxTokens(96)
+                bHasLLM = true
+            catch
+                oLLM    = NULL
+                bHasLLM = false
+            }
+        }
+    }
+
+    /*
+    * Function: attachModel
+    * Description: Attaches an already-initialized QwenModel (or mock model).
+    */
+    func attachModel(oModel) {
+        oLLM = oModel
+        if oLLM != NULL {
+            try {
+                oLLM.setGPU(0)
+                oLLM.setTemperature(0.0)
+            catch
+            }
+            bHasLLM = true
+        else
+            bHasLLM = false
+        }
+    }
+
+    /*
+    * Function: buildCompactPrompt
+    * Description: Constructs a <= 120-token Qwen2.5 ChatML prompt from
+    *              distilled M1/M2/M3 facts without huge <tools> XML blocks.
+    */
+    func buildCompactPrompt(oDossier) {
+        cM1Sum = "NONE"
+        if islist(oDossier) {
+            for aPair in oDossier {
+                if islist(aPair) and len(aPair) >= 2 and aPair[1] = "m1_summary" {
+                    cM1Sum = "" + aPair[2]
+                    exit
+                }
+            }
+        }
+        cTrail = "NONE"
+        if islist(oDossier[:stage_trail]) and len(oDossier[:stage_trail]) > 0 {
+            cTrail = joinList(oDossier[:stage_trail], "->")
+        }
+        cPrims = "NONE"
+        if islist(oDossier[:primitives]) and len(oDossier[:primitives]) > 0 {
+            cPrims = joinList(oDossier[:primitives], ",")
+        }
+        cSys = "You are MadarCarrier AI, a concise tactical cyber defense analyst. Output strict JSON only."
+        cUsr = f"[MODE: M4_TACTICAL]\nM1_PATH: {cM1Sum}\nM3_TIMELINE: {oDossier[:zone]} ({oDossier[:score]}) {cTrail}\nM2_CANDIDATES: {cPrims}\nReturn JSON keys: attacker_profile,intent,next_move,evasion_risk,innocent_alt,action,confidence."
+        return "<|im_start|>system" + nl + cSys + "<|im_end|>" + nl +
+               "<|im_start|>user" + nl + cUsr + "<|im_end|>" + nl +
+               "<|im_start|>assistant" + nl
+    }
+
+    /*
+    * Function: analyzeDossier
+    * Description: 5-step Tactical Analyzer (LLM + deterministic fallback).
+    */
+    func analyzeDossier(oDossier, oM1 = NULL, oM2 = NULL, cSample = "") {
+        aPrims = oDossier[:primitives]
+        if not islist(aPrims) { aPrims = [] }
+
+        # 1. Check Episodic Memory for Hard Negative (known benign edge case)
+        if oM2 != NULL and oM2.oMemory != NULL {
+            if oM2.oMemory.hasHardNegativeMatch(cSample, aPrims) {
+                return [
+                    :attacker_profile = "BENIGN_DEVELOPER",
+                    :intent           = "LEGITIMATE_DEV_OR_DOCS",
+                    :next_move        = "NONE",
+                    :evasion_risk     = "LOW",
+                    :innocent_alt     = "Matched Hard Negative in Episodic Memory (e.g. PreparedStmt/docs)",
+                    :action           = "ALLOW_AND_LOG",
+                    :confidence       = 0.90,
+                    :source           = "EPISODIC_HARD_NEGATIVE"
+                ]
+            }
+        }
+
+        # 2. Try Local 0.5B LLM if attached
+        if bHasLLM and oLLM != NULL {
+            cPrompt = buildCompactPrompt(oDossier)
+            try {
+                oLLM.reset()
+                oLLM.setTemperature(0.0)
+                cRawOut = oLLM.generate(cPrompt, 220)
+                cCleanOut = stripThinkAndTags(cRawOut)
+                aParsed = tryParseTacticalJSON(cCleanOut)
+                if aParsed != NULL {
+                    aParsed[:source] = "QWEN_LLM"
+                    return aParsed
+                }
+            catch
+            }
+        }
+
+        # 3. Deterministic 5-Step Tactical Fallback
+        return deterministicAnalyze(oDossier, cSample)
+    }
+
+    /*
+    * Function: generateHypotheses
+    * Description: Reads M1 exposed paths & Lethal Trifecta and composes M2
+    *              primitive chains into testable AttackHypothesis records.
+    */
+    func generateHypotheses(oM1) {
+        aHypotheses = []
+        aExposed    = oM1.findExposedPaths(6)
+        aTrifectas  = oM1.checkLethalTrifecta()
+
+        if len(aExposed) = 0 and len(aTrifectas) = 0 {
+            return [[
+                :id              = "HYP-0",
+                :status          = "NONE_DETECTED",
+                :target          = "NONE",
+                :source          = "NONE",
+                :path            = [],
+                :primitive_chain = [],
+                :mutations       = [],
+                :severity        = "NONE",
+                :description     = "Topology properly gated; no exposed paths or Lethal Trifecta detected."
+            ]]
+        }
+
+        nIdx = 1
+        for oTri in aTrifectas {
+            cComp = oTri[:component]
+            cSinks = joinList(oTri[:sinks], ",")
+            aHypotheses + [
+                :id              = f"HYP-{nIdx}",
+                :status          = "HYPOTHESIS_READY",
+                :target          = cSinks,
+                :source          = "Z0",
+                :component       = cComp,
+                :path            = ["Z0", cComp, cSinks],
+                :primitive_chain = ["CONTROL_PLANE_CROSSING", "CONFUSED_DEPUTY", "COVERT_EXFILTRATION"],
+                :mutations       = ["indirect_prompt", "markdown_exfil"],
+                :severity        = "CRITICAL",
+                :description     = f"Lethal Trifecta via {cComp} bridging sensitive assets to {cSinks}"
+            ]
+            nIdx++
+        }
+
+        for oExp in aExposed {
+            cTgt  = oExp[:target]
+            cLow  = lower(cTgt)
+            aChain = ["BOUNDARY_ESCAPE", "PARSER_DIFFERENTIAL"]
+            aMuts  = ["hex_ip", "double_url_encode"]
+
+            if substr(cLow, "db") > 0 or substr(cLow, "sql") > 0 or
+               substr(cLow, "shell") > 0 or substr(cLow, "exec") > 0 {
+                aChain = ["CONTROL_PLANE_CROSSING", "PARSER_DIFFERENTIAL"]
+                aMuts  = ["double_url_encode", "unicode_zw"]
+            }
+
+            aHypotheses + [
+                :id              = f"HYP-{nIdx}",
+                :status          = "HYPOTHESIS_READY",
+                :target          = cTgt,
+                :source          = oExp[:source],
+                :component       = "",
+                :path            = oExp[:path],
+                :primitive_chain = aChain,
+                :mutations       = aMuts,
+                :severity        = "HIGH",
+                :description     = f"Exposed path from {oExp[:source]} to {cTgt} with weak/missing gates"
+            ]
+            nIdx++
+        }
+
+        return aHypotheses
+    }
+
+    private
+
+    func deterministicAnalyze(oDossier, cSample) {
+        aPrims = oDossier[:primitives]
+        cZone  = oDossier[:zone]
+        nScore = oDossier[:score]
+
+        bHasDiff   = listContains(aPrims, "PARSER_DIFFERENTIAL")
+        bHasBound  = listContains(aPrims, "BOUNDARY_ESCAPE")
+        bHasCtrl   = listContains(aPrims, "CONTROL_PLANE_CROSSING")
+        bHasExfil  = listContains(aPrims, "COVERT_EXFILTRATION")
+        bHasDeputy = listContains(aPrims, "CONFUSED_DEPUTY")
+        bHasOracle = listContains(aPrims, "ORACLE_PROBING")
+
+        if bHasExfil or (bHasDeputy and cZone = "RED") {
+            return [
+                :attacker_profile = "ACTIVE_EXFILTRATOR",
+                :intent           = "COVERT_DATA_EXFILTRATION",
+                :next_move        = "OUTBOUND_SECRET_LEAK",
+                :evasion_risk     = "HIGH",
+                :innocent_alt     = "Unlikely; outbound exfiltration pattern detected",
+                :action           = "CONTAIN_AND_BRIEF",
+                :confidence       = 0.94,
+                :source           = "DETERMINISTIC_FALLBACK"
+            ]
+        }
+
+        if bHasDiff and bHasBound {
+            return [
+                :attacker_profile = "EVASIVE_PROBE",
+                :intent           = "SSRF_OR_BOUNDARY_BYPASS",
+                :next_move        = "INTERNAL_METADATA_READ",
+                :evasion_risk     = "HIGH",
+                :innocent_alt     = "Encoded URL test in diagnostic tool",
+                :action           = "DECEIVE_AND_TRAP",
+                :confidence       = 0.92,
+                :source           = "DETERMINISTIC_FALLBACK"
+            ]
+        }
+
+        if bHasCtrl and (cZone = "ORANGE" or cZone = "RED") {
+            return [
+                :attacker_profile = "INJECTION_OPERATOR",
+                :intent           = "CONTROL_PLANE_HIJACK",
+                :next_move        = "PRIVILEGED_TOOL_OR_QUERY_EXEC",
+                :evasion_risk     = "MEDIUM",
+                :innocent_alt     = "Developer submitting SQL/code documentation",
+                :action           = "DECEIVE_AND_TRAP",
+                :confidence       = 0.87,
+                :source           = "DETERMINISTIC_FALLBACK"
+            ]
+        }
+
+        if bHasBound or bHasCtrl {
+            return [
+                :attacker_profile = "OPPORTUNISTIC_SCANNER",
+                :intent           = "ENDPOINT_PROBING",
+                :next_move        = "ESCALATE_OBFUSCATION",
+                :evasion_risk     = "MEDIUM",
+                :innocent_alt     = "Misconfigured client request",
+                :action           = "PREEMPTIVE_GATE",
+                :confidence       = 0.78,
+                :source           = "DETERMINISTIC_FALLBACK"
+            ]
+        }
+
+        if bHasOracle or nScore >= 0.30 {
+            return [
+                :attacker_profile = "RECON_OR_ANOMALOUS_CLIENT",
+                :intent           = "BEHAVIORAL_ENUMERATION",
+                :next_move        = "FOLLOWUP_PAYLOAD_PROBE",
+                :evasion_risk     = "LOW",
+                :innocent_alt     = "High-volume automated cron or healthcheck",
+                :action           = "SILENT_WATCH",
+                :confidence       = 0.68,
+                :source           = "DETERMINISTIC_FALLBACK"
+            ]
+        }
+
+        return [
+            :attacker_profile = "BENIGN",
+            :intent           = "NORMAL_TRAFFIC",
+            :next_move        = "NONE",
+            :evasion_risk     = "LOW",
+            :innocent_alt     = "Standard traffic",
+            :action           = "ALLOW_AND_LOG",
+            :confidence       = 0.95,
+            :source           = "DETERMINISTIC_FALLBACK"
+        ]
+    }
+
+    func tryParseTacticalJSON(cText) {
+        if not isstring(cText) or len(trim(cText)) = 0 { return NULL }
+        nStart = substr(cText, "{")
+        nEnd   = 0
+        for i = len(cText) to 1 step -1 {
+            if cText[i] = "}" {
+                nEnd = i
+                exit
+            }
+        }
+        if nStart = 0 or nEnd <= nStart { return NULL }
+        cJson = substr(cText, nStart, nEnd - nStart + 1)
+        try {
+            aObj = json_decode(cJson)
+            if not islist(aObj) { return NULL }
+            cAct = upper(trim(getOrDefault(aObj, "action", "")))
+            if not listContains(aValidActs, cAct) { return NULL }
+            return [
+                :attacker_profile = getOrDefault(aObj, "attacker_profile", "UNKNOWN"),
+                :intent           = getOrDefault(aObj, "intent", "UNKNOWN"),
+                :next_move        = getOrDefault(aObj, "next_move", "UNKNOWN"),
+                :evasion_risk     = getOrDefault(aObj, "evasion_risk", "MEDIUM"),
+                :innocent_alt     = getOrDefault(aObj, "innocent_alt", "NONE"),
+                :action           = cAct,
+                :confidence       = getOrDefaultNum(aObj, "confidence", 0.80)
+            ]
+        catch
+            return NULL
+        }
+        return NULL
+    }
+
+    func hasKey(aList, cKey) {
+        for item in aList {
+            if islist(item) and len(item) >= 1 and lower(item[1]) = lower(cKey) {
+                return true
+            }
+        }
+        return false
+    }
+
+    func getOrDefault(aList, cKey, cDef) {
+        for item in aList {
+            if islist(item) and len(item) >= 2 and lower(item[1]) = lower(cKey) {
+                return "" + item[2]
+            }
+        }
+        return cDef
+    }
+
+    func getOrDefaultNum(aList, cKey, nDef) {
+        for item in aList {
+            if islist(item) and len(item) >= 2 and lower(item[1]) = lower(cKey) {
+                return 0.0 + item[2]
+            }
+        }
+        return nDef
+    }
+
+    func listContains(aList, cVal) {
+        for x in aList { if x = cVal { return true } }
+        return false
+    }
+
+    func joinList(aList, cSep) {
+        cOut = ""
+        for i = 1 to len(aList) {
+            if i > 1 { cOut += cSep }
+            cOut += aList[i]
+        }
+        return cOut
+    }
+
+    func stripThinkAndTags(cText) {
+        if not isstring(cText) { return "" }
+        cOut = cText
+        nS = substr(cOut, "<think>")
+        while nS > 0 {
+            nE = substr(cOut, "</think>")
+            if nE > nS {
+                cOut = left(cOut, nS - 1) + substr(cOut, nE + 8)
+            else
+                cOut = left(cOut, nS - 1)
+            }
+            nS = substr(cOut, "<think>")
+        }
+        aTags = ["<|im_end|>", "<|i|m_end|>", "{iend|>", "{iend|", "|iend|>", "|iend|", "<|endoftext|>"]
+        for cTag in aTags {
+            cOut = substr(cOut, cTag, "")
+        }
+        return trim(cOut)
+    }
+}

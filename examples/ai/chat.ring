@@ -95,7 +95,7 @@ func main {
 		}
 
 		if cLower = "reset" {
-			oModel.resetChat()
+			oModel.reset()
 			? "  [System] Chat history reset successfully."
 			loop
 		}

@@ -48,6 +48,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Integrated `MadarOpt` DIOS tools (`opt_cutting_1d`, `opt_cutting_2d`, `opt_transport`, `opt_schedule`) into `MadarAgent` (`tools/opt_tools.ring`, `app.ring`).
   - Built modern RTL/LTR Glassmorphism Chat UI via `HTMLLib` (`web/agent_ui.ring`) with inline SVG 2D Nesting & Gantt visualizations, served by `HTTPLib` (`web/agent_server.ring`).
 
+- **MadarAegis Autonomous Hacker-Minded Cyber Guardian (`examples/MadarAegis/`):**
+  - **6-Module Cognitive & Deterministic Defense Engine (`core/m1_self_model.ring`..`core/m6_copilot.ring`):**
+    - `[M1]` `SystemSelfModel` + `TopologyAutoDiscover` (`core/m1_autodiscover.ring`): Trust-boundary graph, exposed-path BFS, Lethal Trifecta detection, Blast Radius, `RUNTIME_SHADOW` live drift, `What-If` non-mutating simulation, and safe environment/JSON discovery.
+    - `[M2]` `AttackPrimitives` & `EpisodicMemory`: 8 mechanical attack families, multi-layer `%XX`/`%00`/`%09`/`[::1]`/hex/octal/zero-width normalizer, precondition matching, and Hard-Negative memory with optional `BgeModel` + `MadarVectorDB`.
+    - `[M3]` `BehavioralRadar`: Per-endpoint EWMA baselines, Shannon entropy, `LiveAttackGraph` Kill-Chain momentum, 4-zone escalation (`GREEN`/`YELLOW`/`ORANGE`/`RED`), anti-false-positive cap, and compact `< 100`-token `TacticalCaseDossier`.
+    - `[M4]` `HackerBrain`: 5-step tactical analyzer (`QwenModel` `madar-carrier-v3-0.5b` ChatML + deterministic fallback) and Zero-Day hypothesis synthesizer.
+    - `[M5]` `DeceptionEngine` & `ProactiveRedTeamer`: `CanaryRegistry` (`CANARY_*` 100% leak certainty), `ShadowSessionRouter`, `SurgicalRevoker`, `AdaptiveTarpit`, and Shadow Digital Twin self-audit emitting target-aware `ImmunityTickets`.
+    - `[M6]` `SysadminCopilot`: Arabic/English intent router, free-form `COPILOT_QA` with Facts-First grounding, secret redaction (API keys, Bearer JWTs, quoted JSON secrets), 3-tier governance (`AUTO_SAFE`/`PROPOSE_AND_CONFIRM`/`NEVER_AUTO`), interactive `apply gate` ticket closure, and `markFalsePositive` closed-loop learning.
+  - **Live Reverse Proxy, Persistence & War-Room SOC (`aegis_server.ring`, `core/aegis_persistence.ring`, `aegis_cli.ring`):**
+    - Hardened `RingHTTPLib` + `libcurl` Reverse Proxy & Event Ingestor (`/_aegis/soc`, `/_aegis/status`, `/_aegis/ingest`, `/_aegis/copilot`) protected by `MADAR_AEGIS_SECRET` (`X-Aegis-Secret` / `?secret=`), HTML-escaped War-Room UI, and atomic `.tmp` JSON persistence (`data/aegis_state.json`).
+    - Verified 8/8 test suites (**37/37 assertions**, `examples/MadarAegis/tests/run_all_tests.ring`) and wired into `.github/workflows/sanitizers.yml`.
+
 - **MadarSentinel Autonomous AI-Native API Firewall & Deception Gateway (`examples/MadarSentinel/`):**
   - **3-Tier Hybrid Inspection Pipeline (`sentinel_app.ring`):**
     - **Tier 0 (`core/behavioral_dataframe.ring`, `core/security_extractor.ring`)**: Sub-millisecond deterministic pre-filtering (`0.42–0.78 ms`) featuring independent `IP` and `session_id` sliding-window tracking (`RingTensor` Float32 mean/std burst & robotic cadence detection), bounded TTL IP banning (`nMaxBanCapSec = 300`, `nMaxBannedIPs = 4096`) with RFC 1918/loopback protection, recursive `%XX` URL hex decoding (`%09`/`%0A`/`%0D` whitespace normalization), standard/unpadded URL-safe Base64 extraction, and compiled PCRE2 (`ringregex`) rules covering SSRF, Path Traversal, SQLi, Command Injection, sensitive file probes (`/.env`, `/.git/`), and prompt override tokens.

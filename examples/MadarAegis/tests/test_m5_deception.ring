@@ -1,0 +1,71 @@
+/*
+* Test Suite: tests/test_m5_deception.ring
+* Description: Verifies Canary leak detection (100% certainty), Shadow Trap
+*              isolation, Surgical capability revocation, and ProactiveRedTeamer.
+*/
+
+load "../core/m1_self_model.ring"
+load "../core/m2_primitives.ring"
+load "../core/m4_hacker_brain.ring"
+load "../core/m5_deception.ring"
+
+func main() {
+    nPassed = 0
+    nTotal  = 4
+    ? "=== Test [M5] DeceptionEngine & ProactiveRedTeamer ==="
+
+    oM5 = new DeceptionEngine()
+
+    # 1. Shadow Trap isolation & Canary issuance
+    oTrap = oM5.respondInShadow("S_TRAP_1", "/proxy", "http://0x7f000001/meta")
+    if oTrap[:status] = 200 and oTrap[:is_shadow] = true and
+       substr(oTrap[:canary_token], "CANARY_") > 0 and
+       substr(oTrap[:body], "REAL_PROD_SECRET") = 0 {
+        ? "[PASS] 1. Shadow Trap returned isolated mock JSON with Canary."
+        nPassed++
+    else
+        ? "[FAIL] 1. Shadow Trap isolation failed."
+    }
+
+    # 2. Canary leak detection (100% certainty)
+    cCanary = oTrap[:canary_token]
+    oLeak = oM5.checkCanaryLeak("Exfiltrating token: " + cCanary)
+    if oLeak[:leaked] = true and oLeak[:certainty] = 1.0 and oLeak[:session_id] = "S_TRAP_1" {
+        ? "[PASS] 2. Canary leak detected with 100% certainty."
+        nPassed++
+    else
+        ? "[FAIL] 2. Canary leak detection failed."
+    }
+
+    # 3. Surgical capability revocation
+    oM5.revokeCapability("S_TRAP_1", "NET_OUT")
+    if oM5.isCapabilityRevoked("S_TRAP_1", "NET_OUT") and
+       not oM5.isCapabilityRevoked("S_OTHER", "NET_OUT") {
+        ? "[PASS] 3. SurgicalRevoker isolated NET_OUT revocation to S_TRAP_1."
+        nPassed++
+    else
+        ? "[FAIL] 3. SurgicalRevoker failed."
+    }
+
+    # 4. Proactive Self-Red-Teamer discovers un-gated path & recommends target-aware gate
+    oM1 = new SystemSelfModel()
+    oM1.addNode("public_api", "SOURCE", 0, "LOW", "Ingress")
+    oM1.addNode("fetch_url", "COMPONENT", 1, "HIGH", "URL fetcher")
+    oM1.addNode("net_out", "SINK", 3, "HIGH", "External egress")
+    oM1.addEdge("public_api", "fetch_url", "GET", ["NONE"])
+    oM1.addEdge("fetch_url", "net_out", "EGRESS", [])
+
+    oM2 = new AttackPrimitives()
+    oM4 = new HackerBrain()
+    aTickets = oM5.runSelfAudit(oM1, oM2, oM4)
+    if len(aTickets) >= 1 and aTickets[1][:verified_in_twin] = true and
+       aTickets[1][:missing_m1_gate] = "Post_DNS_RFC1918_Egress_Gate" {
+        ? "[PASS] 4. ProactiveRedTeamer verified un-gated path & emitted target-aware ImmunityTicket."
+        nPassed++
+    else
+        ? "[FAIL] 4. ProactiveRedTeamer failed."
+    }
+
+    ? f"=== M5 Result: {nPassed}/{nTotal} Passed ==="
+    if nPassed < nTotal { shutdown(1) }
+}

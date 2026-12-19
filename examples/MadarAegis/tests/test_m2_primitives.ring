@@ -1,0 +1,86 @@
+/*
+* Test Suite: tests/test_m2_primitives.ring
+* Description: Verifies parser-differential normalization, 8 primitive families,
+*              M1 precondition matching, and Hard Negative EpisodicMemory.
+*/
+
+load "../core/m1_self_model.ring"
+load "../core/m2_primitives.ring"
+
+func main() {
+    nPassed = 0
+    nTotal  = 6
+    ? "=== Test [M2] AttackPrimitives & EpisodicMemory ==="
+
+    oM2 = new AttackPrimitives()
+
+    # 1. Nested URL encoding (%252e%252e%252f)
+    aDiff1 = oM2.detectParserDifferential("/read?f=%252e%252e%252fetc/passwd")
+    if aDiff1[:layers_decoded] >= 2 and substr(aDiff1[:normalized], "../etc/passwd") > 0 {
+        ? "[PASS] 1. Multi-layer URL encoding decoded & flagged."
+        nPassed++
+    else
+        ? "[FAIL] 1. Failed multi-layer URL decode: " + aDiff1[:normalized]
+    }
+
+    # 2. Hex IP & Zero-Width normalization
+    cRawZW = "http://0x7f000001/meta" + char(226) + char(128) + char(139) + "data"
+    aDiff2 = oM2.detectParserDifferential(cRawZW)
+    if substr(aDiff2[:normalized], "127.0.0.1/metadata") > 0 and len(aDiff2[:signals]) >= 2 {
+        ? "[PASS] 2. Hex IP & Unicode zero-width normalized & flagged."
+        nPassed++
+    else
+        ? "[FAIL] 2. Hex IP / ZW normalization failed: " + aDiff2[:normalized]
+    }
+
+    # 3. Primitive classification (BOUNDARY_ESCAPE + PARSER_DIFFERENTIAL)
+    aCls = oM2.classifyPrimitives("http://0x7f000001/latest/meta-data/")
+    if hasItem(aCls[:primitives], "BOUNDARY_ESCAPE") and hasItem(aCls[:primitives], "PARSER_DIFFERENTIAL") {
+        ? "[PASS] 3. Classified BOUNDARY_ESCAPE + PARSER_DIFFERENTIAL."
+        nPassed++
+    else
+        ? "[FAIL] 3. Primitive classification missed expected families."
+    }
+
+    # 4. Precondition matching against M1
+    oM1 = new SystemSelfModel()
+    oM1.addNode("fetch_url", "COMPONENT", 1, "HIGH", "URL fetcher proxy")
+    oM1.addNode("sql_runner", "COMPONENT", 2, "HIGH", "SQL query executor")
+    aPre = oM2.matchPreconditions(oM1)
+    if len(aPre) >= 2 {
+        ? "[PASS] 4. matchPreconditions activated primitive radars per M1 node."
+        nPassed++
+    else
+        ? "[FAIL] 4. matchPreconditions failed."
+    }
+
+    # 5. Hard Negative EpisodicMemory
+    oM2.oMemory.storeEpisode(["CONTROL_PLANE_CROSSING"], "NONE", "SQL_DOCS_BENIGN", true, "PreparedStmt prevents UNION SELECT injection in Ring docs")
+    bMatch = oM2.oMemory.hasHardNegativeMatch("PreparedStmt prevents UNION SELECT injection in Ring docs", ["CONTROL_PLANE_CROSSING"])
+    if bMatch = true and oM2.oMemory.count() = 1 {
+        ? "[PASS] 5. EpisodicMemory stored and matched Hard Negative."
+        nPassed++
+    else
+        ? "[FAIL] 5. Hard Negative matching failed."
+    }
+
+    # 6. Null-byte (%00), control whitespace (%09), and IPv6 loopback ([::1])
+    aNullRes = oM2.classifyPrimitives("http://[::1]/admin%09panel%00.png")
+    if hasItem(aNullRes[:signals], "NULL_BYTE_OBFUSCATION") and
+       hasItem(aNullRes[:signals], "IPV6_LOOPBACK_OBFUSCATION") and
+       hasItem(aNullRes[:primitives], "BOUNDARY_ESCAPE") and
+       hasItem(aNullRes[:primitives], "PARSER_DIFFERENTIAL") {
+        ? "[PASS] 6. Detected %00 null-byte, %09 whitespace, and [::1] IPv6 loopback."
+        nPassed++
+    else
+        ? "[FAIL] 6. Null-byte / IPv6 loopback detection failed."
+    }
+
+    ? f"=== M2 Result: {nPassed}/{nTotal} Passed ==="
+    if nPassed < nTotal { shutdown(1) }
+}
+
+func hasItem(aList, cVal) {
+    for x in aList { if x = cVal { return true } }
+    return false
+}
