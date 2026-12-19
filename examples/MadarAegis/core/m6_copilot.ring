@@ -434,7 +434,13 @@ class SysadminCopilot {
         }
 
         if len(aFacts) = 0 {
-            return NULL
+            if oM4 != NULL and oM4.bHasLLM and oM4.oLLM != NULL and oM1 != NULL {
+                nTrapped = 0
+                if oM5 != NULL { nTrapped = len(oM5.oShadowRouter.aTrappedSessions) }
+                aFacts + f"System: M1_Nodes={len(oM1.aNodes)}, M1_Edges={len(oM1.aEdges)}, TrappedSessions={nTrapped}, AppliedGates={len(aAppliedGates)}"
+            else
+                return NULL
+            }
         }
 
         cFactsStr = joinList(aFacts, " | ")

@@ -1,32 +1,29 @@
 /*
 * Entrypoint: aegis_server.ring
-* Description: Live Reverse Proxy, Event Ingestor, and War-Room SOC Server
-*              for MadarAegis using RingHTTPLib + libcurl.
-*              Usage: ring aegis_server.ring [--port 8095] [--upstream 127.0.0.1:3000] [--llm]
+* Description: Hardened RingHTTPLib Reverse Proxy, Event Ingestor, Attack Lab,
+*              and Flicker-Free War-Room Cockpit for MadarAegis.
+*              Usage: ring aegis_server.ring [--port 8095] [--protect 127.0.0.1:3000] [--llm] [--open]
 */
 
 load "httplib.ring"
-load "libcurl.ring"
 load "simplejson.ring"
 load "madar_ai.ring"
 load "aegis_app.ring"
+load "core/aegis_server_helpers.ring"
 
 nPort           = 8095
-cAegisSecret    = "madar-aegis-dev-secret"
+cAegisSecret    = ""
+cSecretSource   = ""
 cUpstreamTarget = ""
 cTopoPath       = "aegis_topology.json"
 cStatePath      = "data/aegis_state.json"
 cLlmPath        = ""
+bWantLLM        = false
+bOpenBrowser    = false
 oApp            = NULL
 oServer         = NULL
 
 func main() {
-    cEnvSec = trim(sysget("MADAR_AEGIS_SECRET"))
-    if len(cEnvSec) > 0 {
-        cAegisSecret = cEnvSec
-    else
-        ? "[WARNING] MADAR_AEGIS_SECRET not set! Using dev secret (NOT for production)."
-    }
     nArgs = len(sysargv)
     for i = 1 to nArgs {
         cArg = lower(trim(sysargv[i]))
@@ -34,7 +31,7 @@ func main() {
             nPort = 0 + sysargv[i + 1]
             if nPort <= 0 { nPort = 8095 }
         }
-        if cArg = "--upstream" and i < nArgs {
+        if (cArg = "--upstream" or cArg = "--protect") and i < nArgs {
             cUpstreamTarget = trim(sysargv[i + 1])
             cUpstreamTarget = substr(cUpstreamTarget, "http://", "")
         }
@@ -45,9 +42,17 @@ func main() {
             cStatePath = trim(sysargv[i + 1])
         }
         if cArg = "--llm" {
+            bWantLLM = true
             cLlmPath = discoverCarrierModel()
         }
+        if cArg = "--open" {
+            bOpenBrowser = true
+        }
     }
+
+    oSecInfo      = resolveAegisSecret("data/.aegis_secret")
+    cAegisSecret  = oSecInfo[:secret]
+    cSecretSource = oSecInfo[:source]
 
     oApp = new MadarAegisApp(cLlmPath, cStatePath)
     if fexists(cTopoPath) {
@@ -60,10 +65,11 @@ func main() {
     aTickets = oApp.oM5.runSelfAudit(oApp.oM1, oApp.oM2, oApp.oM4)
 
     oServer = new Server()
-    oServer.route(:Get,  "/_aegis/soc",     :handleSocDashboard)
-    oServer.route(:Get,  "/_aegis/status",  :handleStatus)
-    oServer.route(:Post, "/_aegis/ingest",  :handleIngest)
-    oServer.route(:Post, "/_aegis/copilot", :handleCopilot)
+    oServer.route(:Get,  "/_aegis/soc",      :handleSocDashboard)
+    oServer.route(:Get,  "/_aegis/status",   :handleStatus)
+    oServer.route(:Post, "/_aegis/ingest",   :handleIngest)
+    oServer.route(:Post, "/_aegis/copilot",  :handleCopilot)
+    oServer.route(:Post, "/_aegis/simulate", :handleSimulate)
     oServer.route(:Get,  "/favicon.ico", func {
         oServer.response().setStatus(204)
         oServer.setContent("", "text/plain")
@@ -77,17 +83,37 @@ func main() {
         oServer.route(:Get, "/", :handleSocDashboard)
     }
 
+    cSocUrl = f"http://127.0.0.1:{nPort}/_aegis/soc?secret={cAegisSecret}"
     ? "===================================================================="
-    ? f"  MadarAegis Guardian Server listening on http://127.0.0.1:{nPort}"
-    ? f"  War-Room SOC: http://127.0.0.1:{nPort}/_aegis/soc?secret={cAegisSecret}"
-    ? f"  Ingest API:   http://127.0.0.1:{nPort}/_aegis/ingest (Header: X-Aegis-Secret)"
-    ? f"  M1 Nodes: {len(oApp.oM1.aNodes)} | ImmunityTickets: {len(aTickets)}"
-    if len(cUpstreamTarget) > 0 {
-        ? f"  Reverse Proxy Upstream: http://{cUpstreamTarget}"
+    ? f"  MadarAegis Guardian Cockpit listening on http://127.0.0.1:{nPort}"
+    ? f"  War-Room URL: {cSocUrl}"
+    ? f"  Secret Source: {cSecretSource} (data/.aegis_secret)"
+    cModeLabel = "Standalone Cockpit + Ingest"
+    if len(cUpstreamTarget) > 0 { cModeLabel = "Reverse Proxy -> http://" + cUpstreamTarget }
+    ? f"  Mode: {cModeLabel}"
+    if bWantLLM and not oApp.oM4.bHasLLM {
+        ? "  [NOTICE] --llm requested, but no madar-carrier-v3-0.5b GGUF found in ../../models/ (running deterministic fallback)."
+    elseif oApp.oM4.bHasLLM
+        ? f"  [LLM] Attached (CPU, temp=0.0): {cLlmPath}"
     }
+    ? f"  M1 Nodes: {len(oApp.oM1.aNodes)} | ImmunityTickets: {len(aTickets)}"
     ? "===================================================================="
 
+    if bOpenBrowser {
+        openDefaultBrowser(cSocUrl)
+    }
+
     oServer.listen("127.0.0.1", nPort)
+}
+
+func openDefaultBrowser(cUrl) {
+    if iswindows() {
+        try { system('start "" "' + cUrl + '"') catch }
+    elseif ismacosx()
+        try { system('open "' + cUrl + '" >/dev/null 2>&1 &') catch }
+    else
+        try { system('xdg-open "' + cUrl + '" >/dev/null 2>&1 &') catch }
+    }
 }
 
 func verifyAegisSecret() {
@@ -121,16 +147,8 @@ func handleSocDashboard() {
 
 func handleStatus() {
     if not verifyAegisSecret() { return }
-    aTickets = oApp.oM5.runSelfAudit(oApp.oM1, oApp.oM2, oApp.oM4)
-    cJson = '{"status":"ok","nodes":' + len(oApp.oM1.aNodes) +
-            ',"edges":' + len(oApp.oM1.aEdges) +
-            ',"shadow_edges":' + len(oApp.oM1.getShadowEdges()) +
-            ',"immunity_tickets":' + len(aTickets) +
-            ',"trapped_sessions":' + len(oApp.oM5.oShadowRouter.aTrappedSessions) +
-            ',"applied_gates":' + len(oApp.oM6.aAppliedGates) +
-            ',"episodes":' + oApp.oM2.oMemory.count() + '}'
     oServer.response().setStatus(200)
-    oServer.setContent(cJson, "application/json")
+    oServer.setContent(buildAegisStatusJSON(oApp, cUpstreamTarget), "application/json")
 }
 
 func handleIngest() {
@@ -143,17 +161,38 @@ func handleIngest() {
         oServer.setContent('{"status":"error","message":"Invalid JSON"}', "application/json")
         return
     }
-    cSess   = getJsonStr(aReq, "session_id", "S_INGEST")
-    cSrc    = getJsonStr(aReq, "source_node", "public_api")
-    cEp     = getJsonStr(aReq, "endpoint", "/ingest")
-    cPay    = getJsonStr(aReq, "payload", "")
-    nLat    = getJsonNum(aReq, "latency_ms", 12.0)
-    bErr    = (getJsonNum(aReq, "is_error", 0) = 1)
+    cSess = getJsonStr(aReq, "session_id", "S_INGEST")
+    cSrc  = getJsonStr(aReq, "source_node", "public_api")
+    cEp   = getJsonStr(aReq, "endpoint", "/ingest")
+    cPay  = getJsonStr(aReq, "payload", "")
+    nLat  = getJsonNum(aReq, "latency_ms", 12.0)
+    bErr  = (getJsonNum(aReq, "is_error", 0) = 1)
 
     oRes = oApp.ingestTelemetry(cSess, cSrc, cEp, cPay, nLat, bErr)
     oApp.savePersistentState()
     oServer.response().setStatus(200)
-    oServer.setContent('{"status":"ok","zone":"' + oRes[:zone] + '","action":"' + oRes[:action] + '"}', "application/json")
+    oServer.setContent('{"status":"ok","zone":"' + escSJson(oRes[:zone]) + '","action":"' + escSJson(oRes[:action]) + '"}', "application/json")
+}
+
+func handleSimulate() {
+    if not verifyAegisSecret() { return }
+    cBody = trim(oServer.request().body())
+    aReq = []
+    try { aReq = json_decode(cBody) catch }
+    cScenario = getJsonStr(aReq, "scenario", "ssrf_attack")
+    oSim = runAegisSimulate(oApp, cScenario)
+    oApp.savePersistentState()
+
+    cTrapStr = "false"
+    if oSim[:trapped] { cTrapStr = "true" }
+    cJson = '{"status":"ok","scenario":"' + escSJson(oSim[:scenario]) +
+            '","zone":"' + escSJson(oSim[:zone]) +
+            '","action":"' + escSJson(oSim[:action]) +
+            '","trapped":' + cTrapStr +
+            ',"canary":"' + escSJson(oSim[:canary]) +
+            '","summary":"' + escSJson(oSim[:summary]) + '"}'
+    oServer.response().setStatus(200)
+    oServer.setContent(cJson, "application/json")
 }
 
 func handleCopilot() {
@@ -166,7 +205,7 @@ func handleCopilot() {
     oRes  = oApp.oM6.handleCommand(cCmd, bConf)
     oApp.savePersistentState()
     oServer.response().setStatus(200)
-    oServer.setContent('{"status":"ok","message":"' + escJsonStr(oRes[:message]) + '"}', "application/json")
+    oServer.setContent('{"status":"ok","message":"' + escSJson(oRes[:message]) + '"}', "application/json")
 }
 
 func handleProxyGet() {
@@ -212,7 +251,6 @@ func handleProxyCommon(cMethod, cPayload) {
         return
     }
 
-    # Forward exact URI + query string to real upstream preserving status & Content-Type
     try {
         oCli = new Client(cUpstreamTarget)
         if cMethod = "GET" {
@@ -231,7 +269,6 @@ func handleProxyCommon(cMethod, cPayload) {
             if len(cRespCT) = 0 { cRespCT = "application/json" }
             cRespBody = oUpRes.body()
 
-            # Feed 4xx/5xx error telemetry into M3 ORACLE momentum
             if nUpStatus >= 400 {
                 oApp.oM3.observeEvent(cSess, cPath, cFullUri, 15.0, true, ["ORACLE_PROBING"], false, oApp.oM1, cTargetNode)
             }
@@ -256,48 +293,97 @@ func handleProxyCommon(cMethod, cPayload) {
 }
 
 func buildWarRoomHTML() {
-    aTickets = oApp.oM5.runSelfAudit(oApp.oM1, oApp.oM2, oApp.oM4)
-    cTicketHtml = ""
-    for oT in aTickets {
-        cTicketHtml += "<li><b>" + escapeHtml(oT[:ticket_id]) + "</b> [" + escapeHtml(oT[:severity]) + "] " + escapeHtml(oT[:target]) + " &rarr; Missing Gate: <code>" + escapeHtml(oT[:missing_m1_gate]) + "</code></li>"
-    }
-    if cTicketHtml = "" { cTicketHtml = "<li>None detected (Topology hardened)</li>" }
-
-    cBriefHtml = ""
-    for cB in oApp.aBriefings {
-        cBriefHtml += "<li><code>" + escapeHtml(cB) + "</code></li>"
-    }
-    if cBriefHtml = "" { cBriefHtml = "<li>No active incidents.</li>" }
-
-    return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>MadarAegis War-Room</title>' +
-           '<style>body{font-family:system-ui,sans-serif;background:#0d1117;color:#c9d1d9;margin:24px;}' +
-           '.card{background:#161b22;border:1px solid #30363d;border-radius:8px;padding:16px;margin-bottom:16px;}' +
-           'h1,h2{color:#58a6ff;margin-top:0;}code{background:#21262d;padding:2px 6px;border-radius:4px;}' +
-           'input,button{padding:8px;border-radius:6px;border:1px solid #30363d;background:#0d1117;color:#fff;}' +
-           'button{background:#238636;cursor:pointer;}</style></head><body>' +
-           '<h1>MadarAegis — Autonomous War-Room</h1>' +
-           '<div class="card"><h2>System Telemetry</h2>' +
-           '<p>Nodes: <b>' + len(oApp.oM1.aNodes) + '</b> | Edges: <b>' + len(oApp.oM1.aEdges) +
-           '</b> | Trapped Sessions: <b>' + len(oApp.oM5.oShadowRouter.aTrappedSessions) +
-           '</b> | Applied Gates: <b>' + len(oApp.oM6.aAppliedGates) + '</b></p></div>' +
-           '<div class="card"><h2>ImmunityTickets</h2><ul>' + cTicketHtml + '</ul></div>' +
-           '<div class="card"><h2>Recent War-Room Briefings</h2><ul>' + cBriefHtml + '</ul></div>' +
+    return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>MadarAegis Cockpit</title>' +
+           '<style>' +
+           ':root{--bg:#060913;--card:rgba(15,23,42,0.82);--border:rgba(56,189,248,0.18);--text:#e2e8f0;--muted:#94a3b8;--accent:#38bdf8;--green:#10b981;--red:#ef4444;--blue:#3b82f6;}' +
+           '*{box-sizing:border-box;}' +
+           'body{font-family:"Inter","Segoe UI",system-ui,sans-serif;background:radial-gradient(circle at top right,#0f172a,#060913 60%);color:var(--text);margin:0;padding:28px;min-height:100vh;}' +
+           '.wrap{max-width:1280px;margin:0 auto;}' +
+           '.header{display:flex;justify-content:space-between;align-items:center;margin-bottom:22px;padding-bottom:16px;border-bottom:1px solid var(--border);}' +
+           '.brand{display:flex;align-items:center;gap:12px;}' +
+           '.shield{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,#0ea5e9,#2563eb);display:flex;align-items:center;justify-content:center;font-weight:800;color:#fff;box-shadow:0 0 20px rgba(56,189,248,0.35);}' +
+           'h1{font-size:22px;margin:0;font-weight:700;letter-spacing:-0.3px;}' +
+           '.sub{font-size:12px;color:var(--muted);margin-top:2px;}' +
+           '.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:18px;margin-bottom:18px;}' +
+           '.card{background:var(--card);backdrop-filter:blur(12px);border:1px solid var(--border);border-radius:14px;padding:18px 20px;margin-bottom:18px;box-shadow:0 10px 30px rgba(0,0,0,0.35);}' +
+           'h2{font-size:14px;text-transform:uppercase;letter-spacing:0.8px;color:var(--accent);margin:0 0 12px 0;font-weight:600;}' +
+           '.pills{display:flex;flex-wrap:wrap;gap:10px;}' +
+           '.pill{background:rgba(30,41,59,0.85);border:1px solid rgba(148,163,184,0.18);border-radius:10px;padding:8px 14px;font-size:13px;font-weight:500;}' +
+           '.pill b{color:#fff;margin-left:4px;}' +
+           'input,select{padding:10px 12px;border-radius:8px;border:1px solid rgba(148,163,184,0.25);background:rgba(2,6,23,0.7);color:#fff;font-size:13px;outline:none;}' +
+           'input:focus,select:focus{border-color:var(--accent);}' +
+           'button{padding:9px 14px;border-radius:8px;border:none;background:var(--green);color:#fff;font-size:13px;font-weight:600;cursor:pointer;transition:transform 0.12s,opacity 0.15s;margin-right:8px;}' +
+           'button:hover{opacity:0.92;transform:translateY(-1px);}' +
+           'button.warn{background:linear-gradient(135deg,#ef4444,#b91c1c);}' +
+           'button.sec{background:linear-gradient(135deg,#3b82f6,#1d4ed8);}' +
+           '.chip{background:rgba(30,41,59,0.9);color:var(--accent);border:1px solid var(--border);font-size:12px;padding:6px 11px;margin-bottom:10px;}' +
+           'ul{padding-left:18px;margin:0;}li{margin-bottom:8px;font-size:13px;line-height:1.5;}' +
+           'code{background:rgba(2,6,23,0.8);border:1px solid rgba(148,163,184,0.15);padding:3px 7px;border-radius:6px;font-family:ui-monospace,Consolas,monospace;font-size:12px;color:#7dd3fc;}' +
+           'pre{background:rgba(2,6,23,0.85);border:1px solid rgba(148,163,184,0.15);border-radius:10px;padding:12px;font-family:ui-monospace,Consolas,monospace;font-size:12px;color:#cbd5e1;white-space:pre-wrap;margin:10px 0 0 0;min-height:38px;}' +
+           '</style></head><body><div class="wrap">' +
+           '<div class="header"><div class="brand"><div class="shield">MA</div><div><h1>MadarAegis — Autonomous War-Room Cockpit</h1><div class="sub">Real-Time Trust-Boundary Defense, Shadow Traps &amp; Copilot Governance</div></div></div><div class="pill" id="liveBadge">Sync: 2s</div></div>' +
+           '<div class="card"><h2>Live Telemetry</h2><div class="pills" id="stats"><div class="pill">Loading...</div></div></div>' +
+           '<div class="card"><h2>1-Click Attack Lab</h2>' +
+           '<button class="warn" id="btnSimAtk">Simulate Hex SSRF Attack</button>' +
+           '<button class="sec" id="btnSimBen">Simulate Benign Dev (Hard Negative)</button>' +
+           '<pre id="labOut">Click a scenario above to test live detection, Shadow Trap isolation, and Hard-Negative learning.</pre></div>' +
+           '<div class="grid">' +
+           '<div class="card"><h2>ImmunityTickets ([M5] Self-Audit)</h2><ul id="tickets"></ul></div>' +
+           '<div class="card"><h2>Trapped Sessions (Shadow Trap)</h2><ul id="trapped"></ul></div>' +
+           '</div>' +
+           '<div class="card"><h2>What-If Simulator ([M1])</h2>' +
+           'From: <select id="wfFrom"></select> To: <select id="wfTo"></select> ' +
+           '<button class="sec" id="btnWhatIf">Simulate Link</button></div>' +
+           '<div class="card"><h2>Recent War-Room Briefings</h2><ul id="briefs"></ul></div>' +
            '<div class="card"><h2>[M6] Sysadmin Copilot</h2>' +
-           '<input id="cmd" style="width:70%" placeholder="e.g. self-audit, what-if fetch_url -> exec_shell, apply gate IMM-1"/> ' +
-           '<button onclick="runCmd(false)">Run</button> <button onclick="runCmd(true)">Confirm</button>' +
-           '<pre id="out" style="margin-top:12px;white-space:pre-wrap;"></pre></div>' +
-           '<script>const sec=new URLSearchParams(location.search).get("secret")||"";async function runCmd(c){const r=await fetch("/_aegis/copilot?secret="+encodeURIComponent(sec),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({command:document.getElementById("cmd").value,confirm:c?1:0})});const j=await r.json();document.getElementById("out").textContent=j.message;}</script>' +
-           '</body></html>'
-}
-
-func escapeHtml(cStr) {
-    if not isstring(cStr) { return "" }
-    cOut = substr(cStr, "&", "&amp;")
-    cOut = substr(cOut, "<", "&lt;")
-    cOut = substr(cOut, ">", "&gt;")
-    cOut = substr(cOut, '"', "&quot;")
-    cOut = substr(cOut, "'", "&#39;")
-    return cOut
+           '<div><button class="chip" id="chipAudit">Self-Audit</button>' +
+           '<button class="chip" id="chipFetch">Inspect fetch_url</button>' +
+           '<button class="chip" id="chipTrap">Explain Latest Trap</button></div>' +
+           '<input id="cmd" style="width:68%" placeholder="Ask in English/Arabic (e.g. ماذا فعلت الجلسة S_LAB_ATK؟) or run command..."/> ' +
+           '<button id="btnRun">Run</button> <button id="btnConfirm">Confirm</button>' +
+           '<pre id="out">Ready.</pre></div>' +
+           '</div>' +
+           '<script>' +
+           'const urlSec=new URLSearchParams(location.search).get("secret");' +
+           'if(urlSec){sessionStorage.setItem("aegis_secret",urlSec);}' +
+           'const sec=sessionStorage.getItem("aegis_secret")||"";' +
+           'async function api(path,method="GET",body=null){' +
+           'const opts={method,headers:{"X-Aegis-Secret":sec,"Content-Type":"application/json"}};' +
+           'if(body)opts.body=JSON.stringify(body);' +
+           'const r=await fetch(path,opts);return await r.json();}' +
+           'function clearEl(el){while(el.firstChild)el.removeChild(el.firstChild);}' +
+           'function addPill(parent,label,val){const div=document.createElement("div");div.className="pill";div.textContent=label+": ";const b=document.createElement("b");b.textContent=val;div.appendChild(b);parent.appendChild(div);}' +
+           'async function refresh(){try{const d=await api("/_aegis/status");' +
+           'const st=document.getElementById("stats");clearEl(st);' +
+           'addPill(st,"Mode",d.mode);addPill(st,"LLM",d.llm_active?"ACTIVE":"STANDBY");' +
+           'addPill(st,"M1 Nodes",d.nodes_count);addPill(st,"Edges",`${d.edges_count} (Shadow: ${d.shadow_edges})`);' +
+           'addPill(st,"Tickets",d.immunity_tickets);addPill(st,"Trapped",d.trapped_count);addPill(st,"Gates",d.applied_gates_count);' +
+           'const wfF=document.getElementById("wfFrom"),wfT=document.getElementById("wfTo");' +
+           'if(wfF.options.length===0&&d.nodes){d.nodes.forEach(n=>{const o1=document.createElement("option");o1.value=n.id;o1.textContent=n.id;wfF.appendChild(o1);const o2=document.createElement("option");o2.value=n.id;o2.textContent=n.id;wfT.appendChild(o2);});}' +
+           'const tUl=document.getElementById("tickets");clearEl(tUl);' +
+           '(d.tickets||[]).forEach(t=>{const li=document.createElement("li");const sp=document.createElement("span");sp.textContent=`${t.id} [${t.severity}] ${t.target} -> ${t.missing_gate} `;const btn=document.createElement("button");btn.textContent="Fix / Apply Gate";btn.onclick=()=>{if(confirm(`Apply ${t.missing_gate} for ${t.id}?`))runDirect(`apply gate ${t.id}`,true);};li.appendChild(sp);li.appendChild(btn);tUl.appendChild(li);});' +
+           'if(tUl.children.length===0){const li=document.createElement("li");li.textContent="None detected (Topology hardened)";tUl.appendChild(li);}' +
+           'const trUl=document.getElementById("trapped");clearEl(trUl);' +
+           '(d.trapped_sessions||[]).forEach(s=>{const li=document.createElement("li");const sp=document.createElement("span");sp.textContent=s+" ";const btn=document.createElement("button");btn.className="sec";btn.textContent="Release (False Positive)";btn.onclick=()=>runDirect(`false-positive ${s}`,false);li.appendChild(sp);li.appendChild(btn);trUl.appendChild(li);});' +
+           'if(trUl.children.length===0){const li=document.createElement("li");li.textContent="No active Shadow Traps";trUl.appendChild(li);}' +
+           'const bUl=document.getElementById("briefs");clearEl(bUl);' +
+           '(d.briefings||[]).slice().reverse().forEach(b=>{const li=document.createElement("li");const c=document.createElement("code");c.textContent=b;li.appendChild(c);bUl.appendChild(li);});' +
+           '}catch(e){}}' +
+           'async function simRun(sc){document.getElementById("labOut").textContent="Running simulation...";const j=await api("/_aegis/simulate","POST",{scenario:sc});document.getElementById("labOut").textContent=j.summary||JSON.stringify(j);refresh();}' +
+           'async function runDirect(cmd,conf){document.getElementById("out").textContent="Processing...";const j=await api("/_aegis/copilot","POST",{command:cmd,confirm:conf?1:0});document.getElementById("out").textContent=j.message;refresh();}' +
+           'function runCmd(c){runDirect(document.getElementById("cmd").value,c);}' +
+           'function quickCmd(c){document.getElementById("cmd").value=c;runDirect(c,false);}' +
+           'function runWhatIf(){const f=document.getElementById("wfFrom").value,t=document.getElementById("wfTo").value;quickCmd(`what-if ${f} -> ${t}`);}' +
+           'document.getElementById("btnSimAtk").onclick=()=>simRun("ssrf_attack");' +
+           'document.getElementById("btnSimBen").onclick=()=>simRun("benign_dev");' +
+           'document.getElementById("btnWhatIf").onclick=runWhatIf;' +
+           'document.getElementById("chipAudit").onclick=()=>quickCmd("self-audit");' +
+           'document.getElementById("chipFetch").onclick=()=>quickCmd("inspect node fetch_url");' +
+           'document.getElementById("chipTrap").onclick=()=>quickCmd("inspect session S_LAB_ATK");' +
+           'document.getElementById("btnRun").onclick=()=>runCmd(false);' +
+           'document.getElementById("btnConfirm").onclick=()=>runCmd(true);' +
+           'refresh();setInterval(refresh,2000);' +
+           '</script></body></html>'
 }
 
 func discoverCarrierModel() {
@@ -329,11 +415,4 @@ func getJsonNum(aMap, cKey, nDef) {
         }
     }
     return nDef
-}
-
-func escJsonStr(cStr) {
-    cOut = substr(cStr, "\", "\\")
-    cOut = substr(cOut, '"', '\"')
-    cOut = substr(cOut, nl, "\n")
-    return cOut
 }

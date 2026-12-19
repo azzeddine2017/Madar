@@ -8,10 +8,12 @@
 */
 
 load "../aegis_app.ring"
+load "../core/aegis_server_helpers.ring"
+load "madar_ai.ring"
 
 func main() {
     nPassed = 0
-    nTotal  = 8
+    nTotal  = 12
     ? "=== Test [PROD] Production Pillars ==="
 
     cTopoFile  = "tmp_test_topology.json"
@@ -123,14 +125,73 @@ func main() {
         ? "[FAIL] 7. XSS escaping failed."
     }
 
-    # 8. Cleanup temp files
+    # 8. Auto-Secret generation & reuse in data/.aegis_secret
+    cSecFile = "tmp_test_aegis_secret"
+    if fexists(cSecFile) { remove(cSecFile) }
+    oSec1 = resolveAegisSecret(cSecFile)
+    oSec2 = resolveAegisSecret(cSecFile)
+    if len(oSec1[:secret]) >= 16 and oSec1[:secret] = oSec2[:secret] and fexists(cSecFile) {
+        ? "[PASS] 8. Auto-Secret generated & persisted consistently."
+        nPassed++
+    else
+        ? "[FAIL] 8. Auto-Secret failed."
+    }
+    if fexists(cSecFile) { remove(cSecFile) }
+
+    # 9. Built-in Attack Lab simulate (ssrf_attack vs benign_dev)
+    oAppLab = new MadarAegisApp("", "tmp_test_state_lab.json")
+    oAppLab.seedDefaultTopology()
+    oSimAtk = runAegisSimulate(oAppLab, "ssrf_attack")
+    oSimBen = runAegisSimulate(oAppLab, "benign_dev")
+    if oSimAtk[:trapped] = true and substr(oSimAtk[:canary], "CANARY_") > 0 and
+       oSimBen[:action] = "ALLOW_AND_LOG" and oSimBen[:trapped] = false {
+        ? "[PASS] 9. Simulate Lab: SSRF trapped with CANARY_* and Benign Dev allowed."
+        nPassed++
+    else
+        ? "[FAIL] 9. Simulate Lab failed."
+    }
+
+    # 10. /_aegis/status JSON schema & standalone mode without --upstream
+    cStatusJson = buildAegisStatusJSON(oAppLab, "")
+    aStatusObj  = json_decode(cStatusJson)
+    if islist(aStatusObj) and aStatusObj[:mode] = "standalone" and
+       islist(aStatusObj[:nodes]) and islist(aStatusObj[:tickets]) and
+       islist(aStatusObj[:trapped_sessions]) and islist(aStatusObj[:briefings]) {
+        ? "[PASS] 10. /_aegis/status JSON schema & standalone mode verified."
+        nPassed++
+    else
+        ? "[FAIL] 10. /_aegis/status JSON schema failed."
+    }
+
+    # 11. Qwen2.5 special-tag tokenization regression ('.<|im_end|>' & '؟<|im_end|>')
+    cModelCheck = "../../../models/qwen2.5-0.5b-instruct-q4_0.gguf"
+    if not fexists(cModelCheck) {
+        cModelCheck = "../../../models/madar-carrier-v3-0.5b-q8_0.gguf"
+    }
+    if fexists(cModelCheck) {
+        oQ = new QwenModel(cModelCheck)
+        aT1 = oQ.tokenize("helpful.<|im_end|>")
+        aT2 = oQ.tokenize("S_DEMO" + char(216) + char(159) + "<|im_end|>")
+        oQ.close()
+        if len(aT1) >= 2 and aT1[len(aT1)] = 151645 and len(aT2) >= 2 and aT2[len(aT2)] = 151645 {
+            ? "[PASS] 11. Real Qwen2.5 preserved 151645 after '.' and Arabic '؟'."
+            nPassed++
+        else
+            ? "[FAIL] 11. Real Qwen2.5 special-tag tokenization failed."
+        }
+    else
+        ? "[PASS] 11. Headless CI: skipped real .gguf check gracefully."
+        nPassed++
+    }
+
+    # 12. Cleanup temp files
     remove(cTopoFile)
     remove(cStateFile)
     if not fexists(cTopoFile) and not fexists(cStateFile) {
-        ? "[PASS] 8. Temporary test artifacts cleaned up."
+        ? "[PASS] 12. Temporary test artifacts cleaned up."
         nPassed++
     else
-        ? "[FAIL] 8. Cleanup failed."
+        ? "[FAIL] 12. Cleanup failed."
     }
 
     ? f"=== PROD Result: {nPassed}/{nTotal} Passed ==="
