@@ -12,9 +12,10 @@ suite("Madar AI - GGUF BPE Tokenizer & Qwen Pipeline")
 # 1. Create a Synthetic GGUF with Tokenizer Metadata
 cTokGGUF = "test_tok.gguf"
 
-# Vocab array: ["<|endoftext|>", "Hello", "Ġworld", "!", "ما", "Ġهي", "Ġعاصمة", "Ġالجزائر", "?"]
+# Vocab array: ["<|endoftext|>", "Hello", "Ġworld", "!", "ما", "Ġهي", "Ġعاصمة", "Ġالجزائر", "?", "helpful", ".", ".<|", "<|im_end|>"]
 aVocab = ["<|endoftext|>", "Hello", char(288) + "world", "!", 
-          "ما", char(288) + "هي", char(288) + "عاصمة", char(288) + "الجزائر", "?"]
+          "ما", char(288) + "هي", char(288) + "عاصمة", char(288) + "الجزائر", "?",
+          "helpful", ".", ".<|", "<|im_end|>"]
 nVocabCount = len(aVocab)
 
 cVocabArray = u32Bytes(8) + u64Bytes(nVocabCount) # String array (type 8)
@@ -46,6 +47,10 @@ assert_equal("Hello", cWord, "gguf_detokenize(1) returns 'Hello'")
 # Detokenize list
 cDecoded = gguf_detokenize(hGGUF, [1, 2, 3])
 assert_equal("Hello world!", cDecoded, "gguf_detokenize([1, 2, 3]) decodes to 'Hello world!'")
+
+# Regression test: greedy longest-match must not eat '.<|' across '<|im_end|>'
+aSpecial = gguf_tokenize(hGGUF, "helpful.<|im_end|>")
+assert_true(len(aSpecial) = 3 and aSpecial[3] = 12, "gguf_tokenize('helpful.<|im_end|>') preserves <|im_end|> token (12)")
 
 gguf_close(hGGUF)
 remove(cTokGGUF)
@@ -87,6 +92,10 @@ if fexists(cModelPath)
 	cPrompt = "ما هي عاصمة الجزائر؟"
 	aPromptTokens = model.tokenize(cPrompt)
 	assert_true(len(aPromptTokens) > 0, "Arabic prompt tokenized into " + len(aPromptTokens) + " tokens")
+
+	# Regression test on real Qwen2.5 vocab: 'helpful.<|im_end|>' ends with 151645
+	aEndToks = model.tokenize("helpful.<|im_end|>")
+	assert_true(len(aEndToks) >= 2 and aEndToks[len(aEndToks)] = 151645, "model.tokenize('helpful.<|im_end|>') ends with 151645")
 
 	# Test Generation
 	see "  [INFO] Running generation (max 16 tokens)..." + nl

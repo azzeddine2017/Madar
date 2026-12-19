@@ -4485,6 +4485,10 @@ RING_API char *ring_model_step(RingModel *pModel) {
     return _strdup("");
   }
 
+  /* Apply repetition & 3-gram penalties only when sampling (fCurrentTemp > 0.0f).
+   * At Temp == 0.0f (deterministic greedy mode), token-level penalties corrupt
+   * structured outputs (JSON quotes/colons, digits, IDs) and cause drift. */
+  if (pModel->fCurrentTemp > 0.0f) {
   /* Repetition penalty with 256-token lookback window & frequency scaling */
   penaltyStart = (pModel->nGenCount > 256) ? (pModel->nGenCount - 256) : 0;
   for (i = penaltyStart; i < pModel->nGenCount; i++) {
@@ -4566,6 +4570,7 @@ RING_API char *ring_model_step(RingModel *pModel) {
       }
     }
   }
+  } /* end if (pModel->fCurrentTemp > 0.0f) */
 
   /* Suppress immediate EOS on the very first generated token */
   if (pModel->nGenCount == 0) {

@@ -309,6 +309,14 @@ class HackerBrain {
             aObj = json_decode(cJson)
             if not islist(aObj) { return NULL }
             cAct = upper(trim(getOrDefault(aObj, "action", "")))
+            cRisk = upper(trim(getOrDefault(aObj, "evasion_risk", "MEDIUM")))
+            if cAct = "PROBE_AND_LOG" {
+                if substr(cRisk, "HIGH") > 0 {
+                    cAct = "DECEIVE_AND_TRAP"
+                else
+                    cAct = "SILENT_WATCH"
+                }
+            }
             if not listContains(aValidActs, cAct) { return NULL }
             return [
                 :attacker_profile = getOrDefault(aObj, "attacker_profile", "UNKNOWN"),

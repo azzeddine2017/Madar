@@ -548,6 +548,15 @@ RING_API int ring_tokenizer_encode(RingTokenizer *pTok, const char *cText, int *
 		rem = workLen - i;
 		checkLen = rem > 64 ? 64 : rem;
 
+		/* Never allow greedy longest-match to consume the '<' of a special tag */
+		for (size_t k = 1; k < checkLen; k++) {
+			int tmpLen = 0, tmpId = 0;
+			if (workText[i + k] == '<' && is_special_tag(pTok, workText + i + k, workLen - (i + k), &tmpLen, &tmpId)) {
+				checkLen = k;
+				break;
+			}
+		}
+
 		for (l = checkLen; l >= 1; l--) {
 			memcpy(buf, workText + i, l);
 			buf[l] = '\0';
