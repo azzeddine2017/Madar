@@ -162,22 +162,30 @@ func buildAegisStatusJSON(oApp, cUpstreamTarget = "") {
 
     cLlmBool = "false"
     if oApp.oM4.bHasLLM { cLlmBool = "true" }
+    cVecBool = "false"
+    if oApp.oM2.oMemory.bHasVectorDB { cVecBool = "true" }
     cDbgBool = "false"
     if oApp.bDebugMode { cDbgBool = "true" }
     cMode = "standalone"
     if len(cUpstreamTarget) > 0 { cMode = "proxy" }
     nAvgMs = 0.0
     if oApp.nTotalEventCount > 0 { nAvgMs = oApp.nTotalMsSum / oApp.nTotalEventCount }
+    nAutoNodes = 0
+    if oApp.oDiscover != NULL { nAutoNodes = oApp.oDiscover.nAutoDiscoveredCount }
 
-    return '{"status":"ok","mode":"' + cMode + '","llm_active":' + cLlmBool + ',"debug_mode":' + cDbgBool +
+    return '{"status":"ok","mode":"' + cMode + '","llm_active":' + cLlmBool + ',"vector_db_active":' + cVecBool +
+           ',"debug_mode":' + cDbgBool +
            ',"avg_ms":' + nAvgMs +
            ',"nodes_count":' + len(oApp.oM1.aNodes) +
+           ',"auto_discovered_nodes":' + nAutoNodes +
            ',"edges_count":' + len(oApp.oM1.aEdges) +
            ',"shadow_edges":' + len(oApp.oM1.getShadowEdges()) +
            ',"immunity_tickets":' + len(aTickets) +
            ',"trapped_count":' + len(aTrapped) +
            ',"applied_gates_count":' + len(oApp.oM6.aAppliedGates) +
            ',"episodes":' + oApp.oM2.oMemory.count() +
+           ',"learned_attacks":' + oApp.oM2.oMemory.countLearnedAttacks() +
+           ',"hard_negatives":' + oApp.oM2.oMemory.countHardNegatives() +
            ',"nodes":' + cNodesJson +
            ',"edges":' + cEdgesJson +
            ',"tickets":' + cTicketsJson +

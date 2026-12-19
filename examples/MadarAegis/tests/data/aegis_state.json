@@ -1,0 +1,6 @@
+{
+  "m1_edges": [{"from":"public_api","to":"fetch_url","relation":"HTTP_GET","origin":"STATIC","gates":["NONE"]},{"from":"fetch_url","to":"internal_meta","relation":"INTERNAL_READ","origin":"STATIC","gates":[]},{"from":"fetch_url","to":"net_out","relation":"EGRESS","origin":"STATIC","gates":[]},{"from":"public_api","to":"docs_api","relation":"HTTP_POST","origin":"STATIC","gates":["Schema_Auth"]}],
+  "m2_episodes": [{"primitive_chain":["PARSER_DIFFERENTIAL","BOUNDARY_ESCAPE"],"evasion_wrapper":"AUTO_LEARNED","intent":"SSRF_OR_BOUNDARY_BYPASS","is_hard_negative":false,"sample":"http://0x7f000001/latest/meta-data/"},{"primitive_chain":["COVERT_EXFILTRATION"],"evasion_wrapper":"CANARY_TRIGGER","intent":"CONFIRMED_EXFIL","is_hard_negative":false,"sample":"exfil=CANARY_SHADOW_TOKEN_S_ATK_99_1A9F"}],
+  "m3_baselines": [{"endpoint":"/proxy","mean_len":11,"mean_entropy":3.28,"mean_latency_ms":10,"error_rate":0,"sample_count":4},{"endpoint":"/docs","mean_len":19,"mean_entropy":3.20,"mean_latency_ms":12,"error_rate":0,"sample_count":4}],
+  "applied_gates": []
+}

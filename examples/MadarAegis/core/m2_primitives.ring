@@ -162,6 +162,37 @@ class EpisodicMemory {
         return len(aEpisodes)
     }
 
+    func countLearnedAttacks() {
+        nCnt = 0
+        for oEp in aEpisodes {
+            if not oEp[:is_hard_negative] { nCnt++ }
+        }
+        return nCnt
+    }
+
+    func countHardNegatives() {
+        nCnt = 0
+        for oEp in aEpisodes {
+            if oEp[:is_hard_negative] = true { nCnt++ }
+        }
+        return nCnt
+    }
+
+    /*
+    * Function: queryLearnedAttack
+    * Description: Returns best non-hard-negative learned attack match if >= nMinScore.
+    */
+    func queryLearnedAttack(aPrimitiveChain, cSample = "", nMinScore = 0.82) {
+        aHits = querySimilar(aPrimitiveChain, cSample, 3)
+        for oHit in aHits {
+            oEp = oHit[:episode]
+            if not oEp[:is_hard_negative] and oHit[:score] >= nMinScore {
+                return oHit
+            }
+        }
+        return NULL
+    }
+
     private
 
     func computeSimilarity(aQueryChain, aQueryToks, oEp) {
@@ -252,15 +283,17 @@ class AttackPrimitives {
     oHexIpRegex  = NULL
     oDecIpRegex  = NULL
     oMdExfilReg  = NULL
-    oReDoSReg    = NULL
-    oMemory      = NULL
+    oReDoSReg            = NULL
+    oMemory              = NULL
+    aActivePreconditions = []
 
-    func init() {
+    func init(cBgePath = "", cDbPath = "") {
         oHexIpRegex = new RegEx("0x[0-9a-fA-F]{6,8}", 0)
         oDecIpRegex = new RegEx("\b(?:2130706433|2852039166|3232235521|167772161)\b", 0)
         oMdExfilReg = new RegEx("!\[[^\]]*\]\(https?://[^)]+\)", 0)
         oReDoSReg   = new RegEx("\([^)]*[+*][^)]*\)[+*]", 0)
-        oMemory     = new EpisodicMemory()
+        oMemory     = new EpisodicMemory(cBgePath, cDbPath)
+        aActivePreconditions = []
     }
 
     /*
@@ -464,7 +497,15 @@ class AttackPrimitives {
                 aActivated + [ :node = cId, :primitives = aNodePrims ]
             }
         }
+        aActivePreconditions = aActivated
         return aActivated
+    }
+
+    func hasActivePrecondition(cNodeId) {
+        for aEntry in aActivePreconditions {
+            if aEntry[:node] = cNodeId { return true }
+        }
+        return false
     }
 
     private

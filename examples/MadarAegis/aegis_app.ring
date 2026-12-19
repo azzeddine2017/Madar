@@ -32,9 +32,11 @@ class MadarAegisApp {
     nTotalEventCount = 0
     nTotalMsSum      = 0.0
 
-    func init(cLlmPath = "", cStatePath = "data/aegis_state.json") {
+    func init(cLlmPath = "", cStatePath = "data/aegis_state.json", bEnableVectorDB = true) {
+        cBgePath = ""
+        if bEnableVectorDB { cBgePath = discoverBgeModelPath() }
         oM1 = new SystemSelfModel()
-        oM2 = new AttackPrimitives()
+        oM2 = new AttackPrimitives(cBgePath, "data/aegis_episodic")
         oM3 = new BehavioralRadar()
         oM4 = new HackerBrain(cLlmPath)
         oM5 = new DeceptionEngine()
@@ -48,8 +50,22 @@ class MadarAegisApp {
         nTotalMsSum      = 0.0
     }
 
-    func initFromEnvironment(cTopoPath = "aegis_topology.json", cScanDir = ".") {
+    func discoverBgeModelPath() {
+        aPaths = [
+            "models/bge-m3-q4_0.gguf",
+            "../models/bge-m3-q4_0.gguf",
+            "../../models/bge-m3-q4_0.gguf",
+            "../../../models/bge-m3-q4_0.gguf"
+        ]
+        for cP in aPaths {
+            if fexists(cP) { return cP }
+        }
+        return ""
+    }
+
+    func initFromEnvironment(cTopoPath = "aegis_topology.json", cScanDir = ".", bProbePorts = true) {
         oRes = oDiscover.discover(ref(oM1), cTopoPath, cScanDir)
+        oDiscover.discoverLocalEnvironment(ref(oM1), ref(oM2), bProbePorts, cScanDir)
         oPersist.loadState(ref(oM1), ref(oM2), ref(oM3), ref(oM6))
         return oRes
     }
@@ -149,13 +165,32 @@ class MadarAegisApp {
         cSrc      = "DETERMINISTIC"
         bIsHN     = false
 
-        # 4. Escalate ORANGE/RED to [M4] HackerBrain
+        # 4. Escalate ORANGE/RED to [M4] HackerBrain (with Episodic Learned Attack fast-path)
         if oRadRes[:zone] = "ORANGE" or oRadRes[:zone] = "RED" {
-            nTM4      = nanotime()
-            oBrainRes = oM4.analyzeDossier(oRadRes[:dossier], oM1, oM2, cPayload)
-            nM4Ms     = (nanotime() - nTM4) / 1000000.0
-            cAction   = oBrainRes[:action]
-            cSrc      = oBrainRes[:source]
+            nTM4 = nanotime()
+            oLearnedHit = NULL
+            if not oM2.oMemory.hasHardNegativeMatch(cPayload, aPrims) {
+                oLearnedHit = oM2.oMemory.queryLearnedAttack(aPrims, cPayload, 0.82)
+            }
+            if oLearnedHit != NULL {
+                oEpHit = oLearnedHit[:episode]
+                oBrainRes = [
+                    :attacker_profile = "KNOWN_LEARNED_TACTIC",
+                    :intent           = oEpHit[:intent],
+                    :next_move        = "REPEAT_OR_PIVOT",
+                    :evasion_risk     = "HIGH",
+                    :innocent_alt     = "None (matched learned attack episode)",
+                    :action           = "DECEIVE_AND_TRAP",
+                    :confidence       = oLearnedHit[:score],
+                    :source           = "EPISODIC_LEARNED_ATTACK"
+                ]
+            else
+                oBrainRes = oM4.analyzeDossier(oRadRes[:dossier], oM1, oM2, cPayload)
+                autoConsolidateLearning(aPrims, cPayload, oBrainRes)
+            }
+            nM4Ms   = (nanotime() - nTM4) / 1000000.0
+            cAction = oBrainRes[:action]
+            cSrc    = oBrainRes[:source]
             if cSrc = "EPISODIC_HARD_NEGATIVE" { bIsHN = true }
 
             if cAction = "DECEIVE_AND_TRAP" {
@@ -282,6 +317,24 @@ class MadarAegisApp {
     }
 
     /*
+    * Function: autoConsolidateLearning
+    * Description: Safely stores confirmed high-confidence (>= 0.88) attack
+    *              tactics into EpisodicMemory with anti-poisoning guards.
+    */
+    func autoConsolidateLearning(aPrims, cPayload, oBrainRes, cWrapper = "AUTO_LEARNED") {
+        if not islist(oBrainRes) or len(aPrims) = 0 { return false }
+        cAct  = oBrainRes[:action]
+        nConf = 0.0 + oBrainRes[:confidence]
+        if cAct != "DECEIVE_AND_TRAP" and cAct != "CONTAIN_AND_BRIEF" { return false }
+        if nConf < 0.88 { return false }
+        if oM2.oMemory.hasHardNegativeMatch(cPayload, aPrims) { return false }
+
+        oM2.oMemory.storeEpisode(aPrims, cWrapper, oBrainRes[:intent], false, cPayload)
+        savePersistentState()
+        return true
+    }
+
+    /*
     * Function: inspectOutbound
     * Description: Checks outbound response/egress for Canary leaks (100% certainty).
     */
@@ -291,6 +344,7 @@ class MadarAegisApp {
             oM5.revokeCapability(cSessionId, "NET_OUT")
             oM5.revokeCapability(cSessionId, "EXEC")
             oM2.oMemory.storeEpisode(["COVERT_EXFILTRATION"], "CANARY_TRIGGER", "CONFIRMED_EXFIL", false, cOutboundText)
+            savePersistentState()
         }
         return oLeak
     }
@@ -299,6 +353,7 @@ class MadarAegisApp {
 
     func isCriticalTarget(cTargetNode) {
         if len(cTargetNode) = 0 { return false }
+        if oM2 != NULL and oM2.hasActivePrecondition(cTargetNode) { return true }
         oNode = oM1.getNode(cTargetNode)
         if oNode = NULL { return false }
         if oNode[:zone] >= 3 or oNode[:sensitivity] = "CRITICAL" or oNode[:sensitivity] = "HIGH" {

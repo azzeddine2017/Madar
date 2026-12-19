@@ -1,0 +1,6 @@
+{
+  "m1_edges": [{"from":"public_api","to":"fetch_url","relation":"HTTP_GET","origin":"STATIC","gates":["NONE"]},{"from":"fetch_url","to":"internal_meta","relation":"INTERNAL_READ","origin":"STATIC","gates":[]},{"from":"fetch_url","to":"net_out","relation":"EGRESS","origin":"STATIC","gates":[]},{"from":"public_api","to":"docs_api","relation":"HTTP_POST","origin":"STATIC","gates":["Schema_Auth"]}],
+  "m2_episodes": [{"primitive_chain":["PARSER_DIFFERENTIAL","BOUNDARY_ESCAPE"],"evasion_wrapper":"AUTO_LEARNED","intent":"SSRF_OR_BOUNDARY_BYPASS","is_hard_negative":false,"sample":"GET /api/fetch?url=http://0x7f000001/latest/meta-data/"}],
+  "m3_baselines": [],
+  "applied_gates": []
+}

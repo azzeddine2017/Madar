@@ -380,11 +380,12 @@ func buildWarRoomHTML() {
            '<div class="content">' +
            '<div class="view active" id="view-overview">' +
            '<div class="kpis">' +
-           '<div class="kpi"><div class="lbl">Trust Nodes</div><div class="val" id="kpiNodes">0</div></div>' +
+           '<div class="kpi"><div class="lbl">Trust Nodes (Auto)</div><div class="val" id="kpiNodes">0</div></div>' +
            '<div class="kpi"><div class="lbl">Open ImmunityTickets</div><div class="val" id="kpiTickets">0</div></div>' +
-           '<div class="kpi"><div class="lbl">Trapped Sessions</div><div class="val" id="kpiTrapped">0</div></div>' +
+           '<div class="kpi"><div class="lbl">Trapped / Learned</div><div class="val" id="kpiTrapped">0</div></div>' +
            '<div class="kpi"><div class="lbl">Avg Processing</div><div class="val" id="kpiAvgMs">0 ms</div></div>' +
            '</div>' +
+           '<div class="card"><h2>Episodic Memory &amp; VectorDB</h2><div id="memSummary">VectorDB: STANDBY | Learned Attacks: 0 | Hard Negatives: 0</div></div>' +
            '<div class="card"><h2>Top Risk / Open Ticket</h2><div id="topTicket">None detected</div></div>' +
            '<div class="card"><h2>Last 5 Critical Incidents</h2><ul id="recent5"></ul></div>' +
            '</div>' +
@@ -435,9 +436,10 @@ func buildWarRoomHTML() {
            'document.querySelectorAll("[data-flt]").forEach(b=>{b.onclick=()=>{curFilter=b.dataset.flt;if(lastData)renderLogs(lastData);};});' +
            'function renderLogs(d){const tb=document.getElementById("logBody");clr(tb);(d.event_logs||[]).slice().reverse().forEach(ev=>{if(curFilter==="critical"&&ev.zone!=="ORANGE"&&ev.zone!=="RED")return;if(curFilter==="shadow"&&!ev.is_shadow)return;if(curFilter==="hn"&&!ev.is_hard_negative)return;const tr=document.createElement("tr");[ev.session_id,ev.endpoint,`${ev.zone} (${Number(ev.score).toFixed(2)})`,ev.action,`${Number(ev.total_ms).toFixed(2)}ms`,ev.brief||"-"].forEach(v=>{const td=document.createElement("td");td.textContent=v;tr.appendChild(td);});tb.appendChild(tr);});}' +
            'async function refresh(force=false){if(bBusy&&!force)return;try{const d=await api("/_aegis/status");lastData=d;' +
-           'const ts=document.getElementById("topStats");clr(ts);[`Mode: ${d.mode}`,`LLM: ${d.llm_active?"ACTIVE":"STANDBY"}`,`Nodes: ${d.nodes_count}`,`Trapped: ${d.trapped_count}`].forEach(t=>{const p=document.createElement("div");p.className="pill";p.textContent=t;ts.appendChild(p);});' +
+           'const ts=document.getElementById("topStats");clr(ts);[`Mode: ${d.mode}`,`LLM: ${d.llm_active?"ACTIVE":"STANDBY"}`,`VectorDB: ${d.vector_db_active?"ON":"MEM"}`,`Nodes: ${d.nodes_count} (+${d.auto_discovered_nodes||0})`,`Trapped: ${d.trapped_count}`].forEach(t=>{const p=document.createElement("div");p.className="pill";p.textContent=t;ts.appendChild(p);});' +
            'document.getElementById("btnDebugToggle").textContent=d.debug_mode?"Debug: ON":"Debug: OFF";' +
-           'document.getElementById("kpiNodes").textContent=d.nodes_count;document.getElementById("kpiTickets").textContent=d.immunity_tickets;document.getElementById("kpiTrapped").textContent=d.trapped_count;document.getElementById("kpiAvgMs").textContent=Number(d.avg_ms).toFixed(2)+" ms";' +
+           'document.getElementById("kpiNodes").textContent=`${d.nodes_count} (${d.auto_discovered_nodes||0})`;document.getElementById("kpiTickets").textContent=d.immunity_tickets;document.getElementById("kpiTrapped").textContent=`${d.trapped_count} / ${d.learned_attacks||0}`;document.getElementById("kpiAvgMs").textContent=Number(d.avg_ms).toFixed(2)+" ms";' +
+           'document.getElementById("memSummary").textContent=`VectorDB: ${d.vector_db_active?"ACTIVE (BGE-M3)":"IN-MEMORY"} | Learned Attacks: ${d.learned_attacks||0} | Hard Negatives: ${d.hard_negatives||0} | Auto-Discovered Nodes: ${d.auto_discovered_nodes||0}`;' +
            'const tt=document.getElementById("topTicket");tt.textContent=(d.tickets&&d.tickets.length>0)?`${d.tickets[0].id} [${d.tickets[0].severity}] ${d.tickets[0].target} -> Missing: ${d.tickets[0].missing_gate}`:"All paths hardened (0 open tickets)";' +
            'const r5=document.getElementById("recent5");clr(r5);(d.briefings||[]).slice(-5).reverse().forEach(b=>{const li=document.createElement("li");const c=document.createElement("code");c.textContent=b;li.appendChild(c);r5.appendChild(li);});' +
            'if(r5.children.length===0){const li=document.createElement("li");li.textContent="No critical incidents yet.";r5.appendChild(li);}' +

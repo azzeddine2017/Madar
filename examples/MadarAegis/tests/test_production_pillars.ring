@@ -13,7 +13,7 @@ load "madar_ai.ring"
 
 func main() {
     nPassed = 0
-    nTotal  = 15
+    nTotal  = 18
     ? "=== Test [PROD] Production Pillars ==="
 
     cTopoFile  = "tmp_test_topology.json"
@@ -215,14 +215,61 @@ func main() {
         ? "[FAIL] 14. [COPILOT] trace logging failed."
     }
 
-    # 15. Cleanup temp files
+    # 15. Auto-Discovery 2.0 registers MCP/env nodes & activates M2 preconditions
+    write("mcp_config.json", '{"tools":["exec","fetch","filesystem"]}')
+    oAppAuto = new MadarAegisApp("", "tmp_test_state_auto.json", false)
+    oAutoRes = oAppAuto.initFromEnvironment(cTopoFile, ".", false)
+    if oAppAuto.oM1.getNode("mcp_tool_exec") != NULL and
+       oAppAuto.oM1.getNode("mcp_tool_fetch") != NULL and
+       oAppAuto.oM2.hasActivePrecondition("mcp_tool_exec") and
+       oAutoRes != NULL and oAppAuto.oDiscover.nAutoDiscoveredCount >= 2 {
+        ? "[PASS] 15. Auto-Discovery 2.0 registered MCP nodes & activated M2 preconditions."
+        nPassed++
+    else
+        ? "[FAIL] 15. Auto-Discovery 2.0 failed."
+    }
+    if fexists("mcp_config.json") { remove("mcp_config.json") }
+    if fexists("tmp_test_state_auto.json") { remove("tmp_test_state_auto.json") }
+
+    # 16. Safe Auto-Learn + Anti-Poisoning + Episodic Learned Attack fast-path
+    oAppLearn = new MadarAegisApp("", "tmp_test_state_learn.json", false)
+    oAppLearn.seedDefaultTopology()
+    # Low confidence (< 0.88) must NOT be auto-learned
+    bLow = oAppLearn.autoConsolidateLearning(["BOUNDARY_ESCAPE"], "http://127.0.0.1/test", [:action = "DECEIVE_AND_TRAP", :confidence = 0.70, :intent = "PROBE"])
+    # Hard Negative must NOT be poisoned as attack
+    oAppLearn.oM6.markFalsePositive("S_HN", "/docs", "PreparedStmt prevents UNION SELECT", ["CONTROL_PLANE_CROSSING"])
+    bPoison = oAppLearn.autoConsolidateLearning(["CONTROL_PLANE_CROSSING"], "PreparedStmt prevents UNION SELECT", [:action = "DECEIVE_AND_TRAP", :confidence = 0.95, :intent = "SQLI"])
+    # High confidence (>= 0.88) non-HN attack IS learned & accelerates next hit
+    bHigh = oAppLearn.autoConsolidateLearning(["PARSER_DIFFERENTIAL", "BOUNDARY_ESCAPE"], "http://0x7f000001/latest/meta-data/", [:action = "DECEIVE_AND_TRAP", :confidence = 0.92, :intent = "SSRF_HEX"])
+    oFastRes = oAppLearn.processEvent("S_FAST", "/api/fetch", "http://0x7f000001/latest/meta-data/", 12.0, false, "fetch_url")
+    if bLow = false and bPoison = false and bHigh = true and
+       oFastRes[:brain] != NULL and oFastRes[:brain][:source] = "EPISODIC_LEARNED_ATTACK" {
+        ? "[PASS] 16. Safe Auto-Learn stored >=0.88 attack, blocked poisoning, & accelerated repeat hit."
+        nPassed++
+    else
+        ? "[FAIL] 16. Safe Auto-Learn failed."
+    }
+    if fexists("tmp_test_state_learn.json") { remove("tmp_test_state_learn.json") }
+
+    # 17. /_aegis/status JSON exposes memory & auto-discovery counters
+    cStAuto = buildAegisStatusJSON(oAppLearn, "")
+    aStAuto = json_decode(cStAuto)
+    if islist(aStAuto) and aStAuto[:learned_attacks] >= 1 and aStAuto[:hard_negatives] >= 1 and
+       isnumber(aStAuto[:auto_discovered_nodes]) {
+        ? "[PASS] 17. /_aegis/status exposed learned_attacks, hard_negatives, auto_discovered_nodes."
+        nPassed++
+    else
+        ? "[FAIL] 17. /_aegis/status memory/discovery counters missing."
+    }
+
+    # 18. Cleanup temp files
     remove(cTopoFile)
     remove(cStateFile)
     if not fexists(cTopoFile) and not fexists(cStateFile) {
-        ? "[PASS] 15. Temporary test artifacts cleaned up."
+        ? "[PASS] 18. Temporary test artifacts cleaned up."
         nPassed++
     else
-        ? "[FAIL] 15. Cleanup failed."
+        ? "[FAIL] 18. Cleanup failed."
     }
 
     ? f"=== PROD Result: {nPassed}/{nTotal} Passed ==="
