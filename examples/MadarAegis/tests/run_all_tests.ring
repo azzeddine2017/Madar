@@ -23,10 +23,21 @@ func main() {
     ? "       MadarAegis Master Test Suite Runner          "
     ? "===================================================="
 
+    cRingBin = "ring"
+    if iswindows() {
+        if fexists("..\..\..\bin\ring.exe") {
+            cRingBin = "..\..\..\bin\ring.exe"
+        }
+    else
+        if fexists("../../../bin/ring") {
+            cRingBin = "../../../bin/ring"
+        }
+    }
+
     for cSuite in aSuites {
         ? ""
         ? ">>> Running " + cSuite + " ..."
-        nExit = system("ring " + cSuite)
+        nExit = system(cRingBin + " " + cSuite)
         if nExit = 0 {
             nSuitePass++
         else
