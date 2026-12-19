@@ -20,6 +20,7 @@ class SysadminCopilot {
 
     aAuditLog = []
     aAppliedGates = []
+    aLastTrace = []
     oSecretRegex1 = NULL
     oBearerRegex  = NULL
     oQuotedSecReg = NULL
@@ -445,34 +446,67 @@ class SysadminCopilot {
 
         cFactsStr = joinList(aFacts, " | ")
         cBaseMsg  = f"[COPILOT FACTS] {cFactsStr}"
+        nT0 = nanotime()
+        aLastTrace = [
+            :source         = "DETERMINISTIC",
+            :tokens_per_sec = 0.0,
+            :compact_prompt = "",
+            :raw_output     = "",
+            :think_text     = ""
+        ]
         if oM4 != NULL and oM4.bHasLLM and oM4.oLLM != NULL {
             cSys = "You are MadarCarrier AI, a concise security copilot. Summarize only the given facts in 1-2 sentences."
             cUsr = f"[MODE: M6_CHAT]\nFacts: {cFactsStr}\nQuestion: {cCommand}"
             cPrompt = "<|im_start|>system" + nl + cSys + "<|im_end|>" + nl +
                       "<|im_start|>user" + nl + cUsr + "<|im_end|>" + nl +
                       "<|im_start|>assistant" + nl
+            aLastTrace[:compact_prompt] = cPrompt
             try {
                 oM4.oLLM.reset()
                 oM4.oLLM.setTemperature(0.0)
-                cRawAns = oM4.oLLM.generate(cPrompt, 120)
+                cRawAns   = oM4.oLLM.generate(cPrompt, 120)
+                cThink    = oM4.extractThinkBlock(cRawAns)
                 cCleanAns = cleanLLMOutput(cRawAns)
-                if len(cCleanAns) > 0 {
-                    return [
-                        :allowed = true,
-                        :intent  = "COPILOT_QA",
-                        :facts   = cFactsStr,
-                        :message = cBaseMsg + nl + "[LLM Note] " + cCleanAns
-                    ]
+                nMs = (nanotime() - nT0) / 1000000.0
+                nTps = 0.0
+                try { nTps = 0.0 + oM4.oLLM.getTokensPerSecond() catch }
+                if nTps <= 0.0 and nMs > 0.0 and len(cRawAns) > 0 {
+                    nTps = (len(cRawAns) / 4.0) / (nMs / 1000.0)
                 }
+                aLastTrace[:source]         = "QWEN_LLM"
+                aLastTrace[:tokens_per_sec] = nTps
+                aLastTrace[:raw_output]     = cRawAns
+                aLastTrace[:think_text]     = cThink
+                cMsg = cBaseMsg
+                if len(cCleanAns) > 0 { cMsg += nl + "[LLM Note] " + cCleanAns }
+                return [
+                    :allowed        = true,
+                    :intent         = "COPILOT_QA",
+                    :source         = "QWEN_LLM",
+                    :elapsed_ms     = nMs,
+                    :tokens_per_sec = nTps,
+                    :compact_prompt = cPrompt,
+                    :raw_output     = cRawAns,
+                    :think_text     = cThink,
+                    :facts          = cFactsStr,
+                    :message        = cMsg
+                ]
             catch
             }
         }
 
+        nMs = (nanotime() - nT0) / 1000000.0
         return [
-            :allowed = true,
-            :intent  = "COPILOT_QA",
-            :facts   = cFactsStr,
-            :message = cBaseMsg
+            :allowed        = true,
+            :intent         = "COPILOT_QA",
+            :source         = "DETERMINISTIC",
+            :elapsed_ms     = nMs,
+            :tokens_per_sec = 0.0,
+            :compact_prompt = "",
+            :raw_output     = "",
+            :think_text     = "",
+            :facts          = cFactsStr,
+            :message        = cBaseMsg
         ]
     }
 

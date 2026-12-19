@@ -13,7 +13,7 @@ load "madar_ai.ring"
 
 func main() {
     nPassed = 0
-    nTotal  = 12
+    nTotal  = 15
     ? "=== Test [PROD] Production Pillars ==="
 
     cTopoFile  = "tmp_test_topology.json"
@@ -184,16 +184,58 @@ func main() {
         nPassed++
     }
 
-    # 12. Cleanup temp files
+    # 12. Per-stage timing (m2_ms, m3_ms, m4_ms, total_ms) & aDebugTrace
+    if len(oAppLab.aDebugTrace) >= 1 and len(oAppLab.aEventLogs) >= 1 and
+       islist(aStatusObj[:edges]) and islist(aStatusObj[:event_logs]) and islist(aStatusObj[:debug_trace]) {
+        ? "[PASS] 12. Per-stage timing, aDebugTrace, and extended /_aegis/status JSON verified."
+        nPassed++
+    else
+        ? "[FAIL] 12. Debug trace / extended status JSON failed."
+    }
+
+    # 13. Attack Lab presets (path_traversal, prompt_injection, custom)
+    oSimTrav = runAegisSimulate(oAppLab, "path_traversal")
+    oSimInj  = runAegisSimulate(oAppLab, "prompt_injection")
+    oSimCust = runAegisSimulate(oAppLab, "custom", "S_CUST_9", "/api/fetch", "http://0x7f000001/meta")
+    if oSimTrav[:trapped] = true and oSimInj[:trapped] = true and oSimCust[:trapped] = true {
+        ? "[PASS] 13. Attack Lab path_traversal, prompt_injection, and custom probe verified."
+        nPassed++
+    else
+        ? "[FAIL] 13. Attack Lab extra presets failed."
+    }
+
+    # 14. [COPILOT] QWEN_LLM trace logging (Source, Think, Raw, TPS)
+    oAppLab.oM4.attachModel(new MockCopilotLLM())
+    oCopQA = oAppLab.oM6.handleCommand("ماذا فعلت الجلسة S_LAB_ATK" + char(216) + char(159))
+    if oCopQA[:source] = "QWEN_LLM" and oCopQA[:think_text] = "checking trap" and
+       oCopQA[:tokens_per_sec] > 0.0 and substr(oCopQA[:raw_output], "Shadow Trap") > 0 {
+        ? "[PASS] 14. [COPILOT] recorded real QWEN_LLM source, think, raw, and TPS."
+        nPassed++
+    else
+        ? "[FAIL] 14. [COPILOT] trace logging failed."
+    }
+
+    # 15. Cleanup temp files
     remove(cTopoFile)
     remove(cStateFile)
     if not fexists(cTopoFile) and not fexists(cStateFile) {
-        ? "[PASS] 12. Temporary test artifacts cleaned up."
+        ? "[PASS] 15. Temporary test artifacts cleaned up."
         nPassed++
     else
-        ? "[FAIL] 12. Cleanup failed."
+        ? "[FAIL] 15. Cleanup failed."
     }
 
     ? f"=== PROD Result: {nPassed}/{nTotal} Passed ==="
     if nPassed < nTotal { shutdown(1) }
+}
+
+class MockCopilotLLM {
+    func init() {}
+    func setGPU(n) {}
+    func setTemperature(t) {}
+    func reset() {}
+    func getTokensPerSecond() { return 12.5 }
+    func generate(cPrompt, nTokens) {
+        return "<think>checking trap</think>Session S_LAB_ATK is isolated in Shadow Trap."
+    }
 }

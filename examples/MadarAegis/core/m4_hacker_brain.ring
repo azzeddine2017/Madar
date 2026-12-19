@@ -13,6 +13,7 @@ class HackerBrain {
 
     oLLM        = NULL
     bHasLLM     = false
+    aLastTrace  = []
     aValidActs  = [
         "ALLOW_AND_LOG",
         "SILENT_WATCH",
@@ -81,7 +82,7 @@ class HackerBrain {
         cUsr = f"[MODE: M4_TACTICAL]\nM1_PATH: {cM1Sum}\nM3_TIMELINE: {oDossier[:zone]} ({oDossier[:score]}) {cTrail}\nM2_CANDIDATES: {cPrims}\nReturn JSON keys: attacker_profile,intent,next_move,evasion_risk,innocent_alt,action,confidence."
         return "<|im_start|>system" + nl + cSys + "<|im_end|>" + nl +
                "<|im_start|>user" + nl + cUsr + "<|im_end|>" + nl +
-               "<|im_start|>assistant" + nl
+               "<|im_start|>assistant" + nl + '{"attacker_profile": "'
     }
 
     /*
@@ -91,10 +92,18 @@ class HackerBrain {
     func analyzeDossier(oDossier, oM1 = NULL, oM2 = NULL, cSample = "") {
         aPrims = oDossier[:primitives]
         if not islist(aPrims) { aPrims = [] }
+        aLastTrace = [
+            :compact_prompt  = "",
+            :raw_output      = "",
+            :think_text      = "",
+            :fallback_reason = "",
+            :tokens_per_sec  = 0.0
+        ]
 
         # 1. Check Episodic Memory for Hard Negative (known benign edge case)
         if oM2 != NULL and oM2.oMemory != NULL {
             if oM2.oMemory.hasHardNegativeMatch(cSample, aPrims) {
+                aLastTrace[:fallback_reason] = "MATCHED_HARD_NEGATIVE"
                 return [
                     :attacker_profile = "BENIGN_DEVELOPER",
                     :intent           = "LEGITIMATE_DEV_OR_DOCS",
@@ -111,18 +120,34 @@ class HackerBrain {
         # 2. Try Local 0.5B LLM if attached
         if bHasLLM and oLLM != NULL {
             cPrompt = buildCompactPrompt(oDossier)
+            aLastTrace[:compact_prompt] = cPrompt
             try {
                 oLLM.reset()
                 oLLM.setTemperature(0.0)
                 cRawOut = oLLM.generate(cPrompt, 220)
+                cPre = '{"attacker_profile": "'
+                if right(cPrompt, len(cPre)) = cPre and left(trim(cRawOut), 1) != "{" and left(trim(cRawOut), 7) != "<think>" {
+                    cRawOut = cPre + cRawOut
+                }
+                aLastTrace[:raw_output] = cRawOut
+                aLastTrace[:think_text] = extractThinkBlock(cRawOut)
+                try { aLastTrace[:tokens_per_sec] = 0.0 + oLLM.getTokensPerSecond() catch }
                 cCleanOut = stripThinkAndTags(cRawOut)
+                if right(cPrompt, len(cPre)) = cPre and substr(cCleanOut, "{") = 0 and substr(cCleanOut, "}") > 0 {
+                    cCleanOut = cPre + cCleanOut
+                }
                 aParsed = tryParseTacticalJSON(cCleanOut)
                 if aParsed != NULL {
                     aParsed[:source] = "QWEN_LLM"
                     return aParsed
+                else
+                    aLastTrace[:fallback_reason] = "MALFORMED_OR_UNKNOWN_ACTION_JSON"
                 }
             catch
+                aLastTrace[:fallback_reason] = "LLM_EXCEPTION: " + cCatchError
             }
+        else
+            aLastTrace[:fallback_reason] = "LLM_NOT_ATTACHED"
         }
 
         # 3. Deterministic 5-Step Tactical Fallback
@@ -200,6 +225,17 @@ class HackerBrain {
         }
 
         return aHypotheses
+    }
+
+    func extractThinkBlock(cText) {
+        if not isstring(cText) { return "" }
+        nS = substr(cText, "<think>")
+        if nS = 0 { return "" }
+        nE = substr(cText, "</think>")
+        if nE > nS {
+            return trim(substr(cText, nS + 7, nE - (nS + 7)))
+        }
+        return trim(substr(cText, nS + 7))
     }
 
     private
@@ -303,20 +339,14 @@ class HackerBrain {
                 exit
             }
         }
-        if nStart = 0 or nEnd <= nStart { return NULL }
+        if nStart = 0 or nEnd <= nStart {
+            return tryParseKeyValueTactical(cText)
+        }
         cJson = substr(cText, nStart, nEnd - nStart + 1)
         try {
             aObj = json_decode(cJson)
-            if not islist(aObj) { return NULL }
-            cAct = upper(trim(getOrDefault(aObj, "action", "")))
-            cRisk = upper(trim(getOrDefault(aObj, "evasion_risk", "MEDIUM")))
-            if cAct = "PROBE_AND_LOG" {
-                if substr(cRisk, "HIGH") > 0 {
-                    cAct = "DECEIVE_AND_TRAP"
-                else
-                    cAct = "SILENT_WATCH"
-                }
-            }
+            if not islist(aObj) { return tryParseKeyValueTactical(cText) }
+            cAct = normalizeTacticalAction(getOrDefault(aObj, "action", ""), getOrDefault(aObj, "evasion_risk", "MEDIUM"))
             if not listContains(aValidActs, cAct) { return NULL }
             return [
                 :attacker_profile = getOrDefault(aObj, "attacker_profile", "UNKNOWN"),
@@ -328,9 +358,103 @@ class HackerBrain {
                 :confidence       = getOrDefaultNum(aObj, "confidence", 0.80)
             ]
         catch
-            return NULL
+            return tryParseKeyValueTactical(cText)
         }
         return NULL
+    }
+
+    func normalizeTacticalAction(cActIn, cRiskIn) {
+        cAct  = upper(trim(cActIn))
+        cRisk = upper(trim(cRiskIn))
+        if cAct = "PROBE_AND_LOG" {
+            if substr(cRisk, "HIGH") > 0 {
+                return "DECEIVE_AND_TRAP"
+            }
+            return "SILENT_WATCH"
+        }
+        return cAct
+    }
+
+    func tryParseKeyValueTactical(cText) {
+        cWork = trim(cText)
+        nS = substr(cWork, "{")
+        nE = 0
+        for i = len(cWork) to 1 step -1 {
+            if cWork[i] = "}" { nE = i; exit }
+        }
+        if nS > 0 and nE > nS {
+            cWork = substr(cWork, nS + 1, nE - nS - 1)
+        }
+
+        aEntries = splitKeyValuePairs(cWork)
+        cProf = "UNKNOWN"
+        cInt  = "UNKNOWN"
+        cNext = "UNKNOWN"
+        cRisk = "MEDIUM"
+        cAlt  = "NONE"
+        cAct  = ""
+        nConf = 0.80
+
+        for cEntry in aEntries {
+            cL = trim(cEntry)
+            nCol = substr(cL, ":")
+            if nCol <= 1 { loop }
+            cK = lower(stripQuotes(trim(left(cL, nCol - 1))))
+            cV = stripQuotes(trim(substr(cL, nCol + 1)))
+            if cK = "attacker_profile" { cProf = cV }
+            if cK = "intent" { cInt = cV }
+            if cK = "next_move" { cNext = cV }
+            if cK = "evasion_risk" { cRisk = cV }
+            if cK = "innocent_alt" { cAlt = cV }
+            if cK = "action" { cAct = cV }
+            if cK = "confidence" { nConf = 0.0 + cV }
+        }
+
+        cNormAct = normalizeTacticalAction(cAct, cRisk)
+        if not listContains(aValidActs, cNormAct) { return NULL }
+        return [
+            :attacker_profile = cProf,
+            :intent           = cInt,
+            :next_move        = cNext,
+            :evasion_risk     = cRisk,
+            :innocent_alt     = cAlt,
+            :action           = cNormAct,
+            :confidence       = nConf
+        ]
+    }
+
+    func splitKeyValuePairs(cText) {
+        aOut = []
+        cCurr = ""
+        cQuote = ""
+        for i = 1 to len(cText) {
+            ch = cText[i]
+            if (ch = "'" or ch = '"') {
+                if cQuote = "" {
+                    cQuote = ch
+                elseif cQuote = ch
+                    cQuote = ""
+                }
+                cCurr += ch
+            elseif (ch = nl or ch = char(13) or (ch = "," and cQuote = ""))
+                if len(trim(cCurr)) > 0 { aOut + trim(cCurr) }
+                cCurr = ""
+            else
+                cCurr += ch
+            }
+        }
+        if len(trim(cCurr)) > 0 { aOut + trim(cCurr) }
+        return aOut
+    }
+
+    func stripQuotes(cStr) {
+        cOut = trim(cStr)
+        while len(cOut) >= 2 and ((cOut[1] = "'" and cOut[len(cOut)] = "'") or (cOut[1] = '"' and cOut[len(cOut)] = '"')) {
+            cOut = trim(substr(cOut, 2, len(cOut) - 2))
+        }
+        if len(cOut) >= 1 and (cOut[1] = "'" or cOut[1] = '"') { cOut = substr(cOut, 2) }
+        if len(cOut) >= 1 and (cOut[len(cOut)] = "'" or cOut[len(cOut)] = '"') { cOut = left(cOut, len(cOut) - 1) }
+        return trim(cOut)
     }
 
     func hasKey(aList, cKey) {

@@ -185,6 +185,14 @@ class BehavioralRadar {
             }
         }
 
+        # Active exfiltration combo: COVERT_EXFILTRATION + (CONTROL_PLANE_CROSSING or BOUNDARY_ESCAPE or CONFUSED_DEPUTY)
+        if listContains(aPrimitives, "COVERT_EXFILTRATION") and
+           (listContains(aPrimitives, "CONTROL_PLANE_CROSSING") or listContains(aPrimitives, "BOUNDARY_ESCAPE") or listContains(aPrimitives, "CONFUSED_DEPUTY")) {
+            if nRawScore < 0.74 {
+                nRawScore = 0.74
+            }
+        }
+
         # Anti-False-Positive Rule:
         # Statistical anomaly alone (no M2 primitives and no M1 critical boundary)
         # caps at YELLOW/ORANGE observation (<= 0.62) and NEVER triggers RED.

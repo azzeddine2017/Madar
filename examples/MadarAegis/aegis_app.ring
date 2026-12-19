@@ -25,7 +25,12 @@ class MadarAegisApp {
     oDiscover = NULL
     oPersist  = NULL
 
-    aBriefings = []
+    aBriefings       = []
+    aEventLogs       = []
+    aDebugTrace      = []
+    bDebugMode       = false
+    nTotalEventCount = 0
+    nTotalMsSum      = 0.0
 
     func init(cLlmPath = "", cStatePath = "data/aegis_state.json") {
         oM1 = new SystemSelfModel()
@@ -36,7 +41,11 @@ class MadarAegisApp {
         oM6 = new SysadminCopilot(ref(oM1), ref(oM2), ref(oM3), ref(oM4), ref(oM5))
         oDiscover = new TopologyAutoDiscover()
         oPersist  = new AegisPersistence(cStatePath)
-        aBriefings = []
+        aBriefings       = []
+        aEventLogs       = []
+        aDebugTrace      = []
+        nTotalEventCount = 0
+        nTotalMsSum      = 0.0
     }
 
     func initFromEnvironment(cTopoPath = "aegis_topology.json", cScanDir = ".") {
@@ -75,15 +84,22 @@ class MadarAegisApp {
     * Description: Full M2 -> M1 -> M3 -> M4 -> M5 -> M6 autonomous pipeline.
     */
     func processEvent(cSessionId, cEndpoint, cPayload, nLatencyMs = 12.0, bIsError = false, cTargetNode = "", aContext = []) {
+        nTStart = nanotime()
+
         # 1. [M2] Primitive Classification & Parser Differential Normalization
+        nTM2 = nanotime()
         aPrimRes = oM2.classifyPrimitives(cPayload, aContext)
         aPrims   = aPrimRes[:primitives]
+        nM2Ms    = (nanotime() - nTM2) / 1000000.0
 
         # 1.5. Enforce active applied gates (e.g., Post_DNS_RFC1918_Egress_Gate)
         if oM6.hasAppliedGate("Post_DNS_RFC1918_Egress_Gate") {
             for cP in aPrims {
                 if cP = "BOUNDARY_ESCAPE" {
                     oShadow = oM5.respondInShadow(cSessionId, cEndpoint, cPayload)
+                    nTotMs  = (nanotime() - nTStart) / 1000000.0
+                    cGateBrief = "[GATE ENFORCED] Post_DNS_RFC1918_Egress_Gate blocked BOUNDARY_ESCAPE on " + cSessionId
+                    recordEventAndDebug("EVENT", cSessionId, cEndpoint, "RED", 0.99, "GATE_BLOCK_AND_TRAP", true, false, nM2Ms, 0.0, 0.0, nTotMs, "APPLIED_GATE", "", "", "", "", 0.0, cGateBrief)
                     return [
                         :zone       = "RED",
                         :score      = 0.99,
@@ -92,7 +108,8 @@ class MadarAegisApp {
                         :radar      = NULL,
                         :brain      = NULL,
                         :shadow     = oShadow,
-                        :brief      = "[GATE ENFORCED] Post_DNS_RFC1918_Egress_Gate blocked BOUNDARY_ESCAPE on " + cSessionId
+                        :brief      = cGateBrief,
+                        :timing     = [:m2_ms = nM2Ms, :m3_ms = 0.0, :m4_ms = 0.0, :total_ms = nTotMs]
                     ]
                 }
             }
@@ -102,11 +119,15 @@ class MadarAegisApp {
         bCritical = isCriticalTarget(cTargetNode)
 
         # 3. [M3] Behavioral Radar & Kill-Chain Momentum
+        nTM3    = nanotime()
         oRadRes = oM3.observeEvent(cSessionId, cEndpoint, cPayload, nLatencyMs, bIsError, aPrims, bCritical, oM1, cTargetNode)
+        nM3Ms   = (nanotime() - nTM3) / 1000000.0
 
         # If already trapped, persist Shadow Trap for all subsequent requests until calibrated
         if oM5.isTrapped(cSessionId) {
             oShadow = oM5.respondInShadow(cSessionId, cEndpoint, cPayload)
+            nTotMs  = (nanotime() - nTStart) / 1000000.0
+            recordEventAndDebug("EVENT", cSessionId, cEndpoint, oRadRes[:zone], oRadRes[:score], "DECEIVE_AND_TRAP", true, false, nM2Ms, nM3Ms, 0.0, nTotMs, "SHADOW_TRAP_PERSIST", "", "", "", "", 0.0, "")
             return [
                 :zone       = oRadRes[:zone],
                 :score      = oRadRes[:score],
@@ -115,7 +136,8 @@ class MadarAegisApp {
                 :radar      = oRadRes,
                 :brain      = NULL,
                 :shadow     = oShadow,
-                :brief      = ""
+                :brief      = "",
+                :timing     = [:m2_ms = nM2Ms, :m3_ms = nM3Ms, :m4_ms = 0.0, :total_ms = nTotMs]
             ]
         }
 
@@ -123,11 +145,18 @@ class MadarAegisApp {
         oBrainRes = NULL
         oShadow   = NULL
         cBrief    = ""
+        nM4Ms     = 0.0
+        cSrc      = "DETERMINISTIC"
+        bIsHN     = false
 
         # 4. Escalate ORANGE/RED to [M4] HackerBrain
         if oRadRes[:zone] = "ORANGE" or oRadRes[:zone] = "RED" {
+            nTM4      = nanotime()
             oBrainRes = oM4.analyzeDossier(oRadRes[:dossier], oM1, oM2, cPayload)
+            nM4Ms     = (nanotime() - nTM4) / 1000000.0
             cAction   = oBrainRes[:action]
+            cSrc      = oBrainRes[:source]
+            if cSrc = "EPISODIC_HARD_NEGATIVE" { bIsHN = true }
 
             if cAction = "DECEIVE_AND_TRAP" {
                 oM5.activateTrap(cSessionId)
@@ -144,10 +173,27 @@ class MadarAegisApp {
         elseif oRadRes[:zone] = "YELLOW"
             if oM2.oMemory.hasHardNegativeMatch(cPayload, aPrims) {
                 cAction = "ALLOW_AND_LOG"
+                cSrc    = "EPISODIC_HARD_NEGATIVE"
+                bIsHN   = true
             else
                 cAction = "SILENT_WATCH"
             }
         }
+
+        nTotMs = (nanotime() - nTStart) / 1000000.0
+        cPrompt  = ""
+        cRawOut  = ""
+        cThink   = ""
+        cFbReas  = ""
+        nTps     = 0.0
+        if islist(oM4.aLastTrace) and len(oM4.aLastTrace) > 0 {
+            cPrompt = oM4.aLastTrace[:compact_prompt]
+            cRawOut = oM4.aLastTrace[:raw_output]
+            cThink  = oM4.aLastTrace[:think_text]
+            cFbReas = oM4.aLastTrace[:fallback_reason]
+            nTps    = oM4.aLastTrace[:tokens_per_sec]
+        }
+        recordEventAndDebug("EVENT", cSessionId, cEndpoint, oRadRes[:zone], oRadRes[:score], cAction, (oShadow != NULL), bIsHN, nM2Ms, nM3Ms, nM4Ms, nTotMs, cSrc, cFbReas, cPrompt, cRawOut, cThink, nTps, cBrief)
 
         return [
             :zone       = oRadRes[:zone],
@@ -157,8 +203,47 @@ class MadarAegisApp {
             :radar      = oRadRes,
             :brain      = oBrainRes,
             :shadow     = oShadow,
-            :brief      = cBrief
+            :brief      = cBrief,
+            :timing     = [:m2_ms = nM2Ms, :m3_ms = nM3Ms, :m4_ms = nM4Ms, :total_ms = nTotMs]
         ]
+    }
+
+    func recordEventAndDebug(cKind, cSessionId, cEndpoint, cZone, nScore, cAction, bShadow, bHN, nM2Ms, nM3Ms, nM4Ms, nTotMs, cSource, cFbReason, cPrompt, cRawOut, cThink, nTps, cBrief) {
+        nTotalEventCount++
+        nTotalMsSum += nTotMs
+
+        if cKind = "EVENT" {
+            aEventLogs + [
+                :session_id       = cSessionId,
+                :endpoint         = cEndpoint,
+                :zone             = cZone,
+                :score            = nScore,
+                :action           = cAction,
+                :is_shadow        = bShadow,
+                :is_hard_negative = bHN,
+                :total_ms         = nTotMs,
+                :brief            = cBrief
+            ]
+            if len(aEventLogs) > 100 { del(aEventLogs, 1) }
+        }
+
+        aDebugTrace + [
+            :ts              = nanotime(),
+            :kind            = cKind,
+            :session_id      = cSessionId,
+            :endpoint        = cEndpoint,
+            :m2_ms           = nM2Ms,
+            :m3_ms           = nM3Ms,
+            :m4_ms           = nM4Ms,
+            :total_ms        = nTotMs,
+            :source          = cSource,
+            :fallback_reason = cFbReason,
+            :tokens_per_sec  = nTps,
+            :compact_prompt  = cPrompt,
+            :raw_output      = cRawOut,
+            :think_text      = cThink
+        ]
+        if len(aDebugTrace) > 50 { del(aDebugTrace, 1) }
     }
 
     /*

@@ -11,7 +11,7 @@ load "../core/m4_hacker_brain.ring"
 
 func main() {
     nPassed = 0
-    nTotal  = 4
+    nTotal  = 7
     ? "=== Test [M4] HackerBrain ==="
 
     oM1 = new SystemSelfModel()
@@ -88,8 +88,82 @@ func main() {
         ? "[FAIL] 4. generateHypotheses failed."
     }
 
+    # 5. JSON prefill '{"attacker_profile": "' reconstitution
+    oBrainPrefill = new HackerBrain()
+    oBrainPrefill.attachModel(new MockPrefillJSONModel())
+    aRes5 = oBrainPrefill.analyzeDossier(oDossier, oM1, oM2, "http://0x7f000001/")
+    cPreCheck = '{"attacker_profile": "'
+    if aRes5[:action] = "DECEIVE_AND_TRAP" and aRes5[:source] = "QWEN_LLM" and
+       right(oM4.buildCompactPrompt(oDossier), len(cPreCheck)) = cPreCheck {
+        ? "[PASS] 5. JSON prefill reconstitution parsed partial JSON as QWEN_LLM."
+        nPassed++
+    else
+        ? "[FAIL] 5. JSON prefill reconstitution failed."
+    }
+
+    # 6. key: value line fallback parsing
+    oBrainKV = new HackerBrain()
+    oBrainKV.attachModel(new MockKeyValueModel())
+    aRes6 = oBrainKV.analyzeDossier(oDossier, oM1, oM2, "http://0x7f000001/")
+    if aRes6[:action] = "DECEIVE_AND_TRAP" and aRes6[:source] = "QWEN_LLM" and
+       aRes6[:attacker_profile] = "adaptive_prober" {
+        ? "[PASS] 6. Key:Value fallback parser accepted structured output as QWEN_LLM."
+        nPassed++
+    else
+        ? "[FAIL] 6. Key:Value fallback parser failed."
+    }
+
+    # 7. Single-line single-quoted dict fallback parsing
+    oBrainRelaxed = new HackerBrain()
+    oBrainRelaxed.attachModel(new MockRelaxedDictModel())
+    aRes7 = oBrainRelaxed.analyzeDossier(oDossier, oM1, oM2, "http://0x7f000001/")
+    if aRes7[:action] = "DECEIVE_AND_TRAP" and aRes7[:source] = "QWEN_LLM" and
+       aRes7[:attacker_profile] = "adaptive_prober" and aRes7[:intent] = "Bypass DNS filtering" {
+        ? "[PASS] 7. Single-quoted relaxed dict parsed cleanly as QWEN_LLM."
+        nPassed++
+    else
+        ? "[FAIL] 7. Single-quoted relaxed dict failed."
+    }
+
     ? f"=== M4 Result: {nPassed}/{nTotal} Passed ==="
     if nPassed < nTotal { shutdown(1) }
+}
+
+class MockPrefillJSONModel {
+    func init() {}
+    func setGPU(n) {}
+    func setTemperature(t) {}
+    func reset() {}
+    func generate(cPrompt, nTokens) {
+        return 'adaptive_prober","intent":"SSRF","next_move":"META","evasion_risk":"HIGH","innocent_alt":"None","action":"PROBE_AND_LOG","confidence":0.91}'
+    }
+}
+
+class MockRelaxedDictModel {
+    func init() {}
+    func setGPU(n) {}
+    func setTemperature(t) {}
+    func reset() {}
+    func generate(cPrompt, nTokens) {
+        return "{attacker_profile: 'adaptive_prober', intent: 'Bypass DNS filtering', action: 'DECEIVE_AND_TRAP', confidence: 0.91}"
+    }
+}
+
+class MockKeyValueModel {
+    func init() {}
+    func setGPU(n) {}
+    func setTemperature(t) {}
+    func reset() {}
+    func generate(cPrompt, nTokens) {
+        return "[M4_DEPUTY]" + nl +
+               "attacker_profile: adaptive_prober" + nl +
+               "intent: Internal metadata exfiltration" + nl +
+               "next_move: Pivot to internal_meta" + nl +
+               "evasion_risk: High" + nl +
+               "innocent_alt: None" + nl +
+               "action: PROBE_AND_LOG" + nl +
+               "confidence: 0.91"
+    }
 }
 
 class MockQwenModel {

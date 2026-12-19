@@ -23,21 +23,25 @@ ring aegis.ring --open
 - **Interactive Terminal War-Room:** `aegis.bat --cli`
 
 ## War-Room Cockpit Dashboard (`/_aegis/soc`) & How to Test It
-When you run `aegis.bat --open` (or `aegis.bat --llm --open`), the browser opens the **Autonomous War-Room Cockpit** automatically with your local secret (`data/.aegis_secret`).
+When you run `aegis.bat --open` (or `aegis.bat --llm --open`), the browser opens the **Sidebar Multi-View Cockpit** automatically with your local secret (`data/.aegis_secret`).
 
-1. **Live Telemetry (2s Auto-Sync):**
-   - Displays real-time pills for `Mode` (`standalone` / `proxy`), `LLM` (`ACTIVE` / `STANDBY`), `M1 Nodes`, `Edges` (including `RUNTIME_SHADOW` drift), `Tickets`, `Trapped`, and `Gates`.
-2. **1-Click Attack Lab (No `curl` needed):**
-   - Click **Simulate Hex SSRF Attack**: sends a multi-step `0x7f000001/latest/meta-data/` probe (`S_LAB_ATK`). You will see `Zone=ORANGE/RED`, `Action=DECEIVE_AND_TRAP`, a generated `CANARY_*` token, `S_LAB_ATK` appear under **Trapped Sessions**, and a secret-redacted entry in **Recent War-Room Briefings**.
-   - Click **Simulate Benign Dev (Hard Negative)**: sends a legitimate Ring SQLite `PreparedStmt` documentation request (`S_LAB_DEV`), verifying `ALLOW_AND_LOG` without trapping.
-3. **ImmunityTickets (`[M5]` Self-Audit) & 1-Click Hardening:**
-   - Lists un-gated paths discovered in the Shadow Digital Twin (`IMM-1`, etc.). Click **Fix / Apply Gate** and confirm (`PROPOSE_AND_CONFIRM`) to harden `[M1]` live and remove the ticket.
-4. **Trapped Sessions (Shadow Trap):**
-   - Shows isolated sessions (`S_LAB_ATK`). Click **Release (False Positive)** to calibrate `[M3]`/`[M2]` (`Hard Negative`) and release the session.
-5. **What-If Simulator (`[M1]`):**
-   - Pick `From` → `To` nodes and click **Simulate Link** to test whether adding a connection introduces a new **Lethal Trifecta** before touching production.
-6. **`[M6]` Sysadmin Copilot (English & Arabic):**
-   - Use quick chips (**Self-Audit**, **Inspect fetch_url**, **Explain Latest Trap**) or type natural questions such as `ماذا فعلت الجلسة S_LAB_ATK؟` or `What is the risk of fetch_url?`. When `--llm` is active, `[M6]` grounds `[M1]`/`[M3]`/`[M5]` facts first and appends the local `0.5B` LLM analysis.
+1. **Overview:** 4 KPI cards (`Trust Nodes`, `Open ImmunityTickets`, `Trapped Sessions`, `Avg Processing`), top open ticket, and last 5 critical incidents.
+2. **Attack Lab (No `curl` needed):** 4 preset scenarios (*Hex SSRF*, *Benign Dev Hard Negative*, *Path Traversal*, *Indirect Prompt Injection*) plus a **Custom Probe** form (`Session ID`, `Endpoint`, `Payload`) showing `[M2] -> [M3] -> [M4] -> [M5]` results.
+3. **Logs & Traps:** Trapped sessions (`Release FP` / `Ban`) and filterable Event & Briefing log (`All`, `ORANGE+RED`, `Shadow Trap`, `Hard Negative`).
+4. **Trust Map & Gates:** `[M1]` edges table (highlighting live `RUNTIME_SHADOW` drift), `ImmunityTickets` (`Fix / Apply Gate`), and `What-If` simulator.
+5. **Copilot Chat (`[M6]`):** Full-height chat UI with quick chips and per-reply timing/source badges (`Time: ...ms | Source: QWEN_LLM / DETERMINISTIC`).
+6. **Debug & Timing (`--debug` or topbar toggle):** Per-stage timing (`m2_ms`, `m3_ms`, `m4_ms`, `total_ms`), `tokens/sec`, `fallback_reason`, `raw_output`, and full `<think>...</think>` reasoning.
+
+## Real Sensor / Telemetry Bridges (No Proxy Required)
+Forward live events from existing servers or host files into `POST /_aegis/ingest`:
+- **Log Tailer (`aegis_log_bridge.ring`):** Tails `access.log` and forwards new lines to `/_aegis/ingest`:
+  ```powershell
+  ..\..\bin\ring.exe aegis_log_bridge.ring --file access.log --target http://127.0.0.1:8095/_aegis/ingest
+  ```
+- **Host Sensor (`aegis_host_sensor.ring`):** Monitors sensitive file presence (names only) and reports to `/_aegis/ingest`:
+  ```powershell
+  ..\..\bin\ring.exe aegis_host_sensor.ring --target http://127.0.0.1:8095/_aegis/ingest
+  ```
 
 ## Build a Portable Executable (`ring2exe`)
 ```powershell

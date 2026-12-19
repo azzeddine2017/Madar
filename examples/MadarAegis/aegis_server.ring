@@ -19,6 +19,7 @@ cTopoPath       = "aegis_topology.json"
 cStatePath      = "data/aegis_state.json"
 cLlmPath        = ""
 bWantLLM        = false
+bWantDebug      = false
 bOpenBrowser    = false
 oApp            = NULL
 oServer         = NULL
@@ -45,6 +46,9 @@ func main() {
             bWantLLM = true
             cLlmPath = discoverCarrierModel()
         }
+        if cArg = "--debug" {
+            bWantDebug = true
+        }
         if cArg = "--open" {
             bOpenBrowser = true
         }
@@ -55,6 +59,7 @@ func main() {
     cSecretSource = oSecInfo[:source]
 
     oApp = new MadarAegisApp(cLlmPath, cStatePath)
+    oApp.bDebugMode = bWantDebug
     if fexists(cTopoPath) {
         oApp.initFromEnvironment(cTopoPath, ".")
     else
@@ -70,6 +75,7 @@ func main() {
     oServer.route(:Post, "/_aegis/ingest",   :handleIngest)
     oServer.route(:Post, "/_aegis/copilot",  :handleCopilot)
     oServer.route(:Post, "/_aegis/simulate", :handleSimulate)
+    oServer.route(:Post, "/_aegis/debug",    :handleToggleDebug)
     oServer.route(:Get,  "/favicon.ico", func {
         oServer.response().setStatus(204)
         oServer.setContent("", "text/plain")
@@ -174,13 +180,25 @@ func handleIngest() {
     oServer.setContent('{"status":"ok","zone":"' + escSJson(oRes[:zone]) + '","action":"' + escSJson(oRes[:action]) + '"}', "application/json")
 }
 
+func handleToggleDebug() {
+    if not verifyAegisSecret() { return }
+    oApp.bDebugMode = not oApp.bDebugMode
+    cDbg = "false"
+    if oApp.bDebugMode { cDbg = "true" }
+    oServer.response().setStatus(200)
+    oServer.setContent('{"status":"ok","debug_mode":' + cDbg + '}', "application/json")
+}
+
 func handleSimulate() {
     if not verifyAegisSecret() { return }
     cBody = trim(oServer.request().body())
     aReq = []
     try { aReq = json_decode(cBody) catch }
     cScenario = getJsonStr(aReq, "scenario", "ssrf_attack")
-    oSim = runAegisSimulate(oApp, cScenario)
+    cCustSess = getJsonStr(aReq, "session_id", "")
+    cCustEp   = getJsonStr(aReq, "endpoint", "")
+    cCustPay  = getJsonStr(aReq, "payload", "")
+    oSim = runAegisSimulate(oApp, cScenario, cCustSess, cCustEp, cCustPay)
     oApp.savePersistentState()
 
     cTrapStr = "false"
@@ -202,10 +220,29 @@ func handleCopilot() {
     try { aReq = json_decode(cBody) catch }
     cCmd  = getJsonStr(aReq, "command", "help")
     bConf = (getJsonNum(aReq, "confirm", 0) = 1)
+    nT0   = nanotime()
     oRes  = oApp.oM6.handleCommand(cCmd, bConf)
+    nMs   = (nanotime() - nT0) / 1000000.0
+    cSrc  = "DETERMINISTIC"
+    nTps  = 0.0
+    cPrm  = ""
+    cRaw  = ""
+    cThk  = ""
+    if islist(oRes) {
+        for aPair in oRes {
+            if islist(aPair) and len(aPair) >= 2 {
+                if aPair[1] = "source" { cSrc = "" + aPair[2] }
+                if aPair[1] = "tokens_per_sec" { nTps = 0.0 + aPair[2] }
+                if aPair[1] = "compact_prompt" { cPrm = "" + aPair[2] }
+                if aPair[1] = "raw_output" { cRaw = "" + aPair[2] }
+                if aPair[1] = "think_text" { cThk = "" + aPair[2] }
+            }
+        }
+    }
+    oApp.recordEventAndDebug("COPILOT", "COPILOT", "/_aegis/copilot", "INFO", 0.0, "COPILOT_REPLY", false, false, 0.0, 0.0, nMs, nMs, cSrc, "", cPrm, cRaw, cThk, nTps, "")
     oApp.savePersistentState()
     oServer.response().setStatus(200)
-    oServer.setContent('{"status":"ok","message":"' + escSJson(oRes[:message]) + '"}', "application/json")
+    oServer.setContent('{"status":"ok","source":"' + escSJson(cSrc) + '","elapsed_ms":' + nMs + ',"tokens_per_sec":' + nTps + ',"message":"' + escSJson(oRes[:message]) + '"}', "application/json")
 }
 
 func handleProxyGet() {
@@ -293,96 +330,141 @@ func handleProxyCommon(cMethod, cPayload) {
 }
 
 func buildWarRoomHTML() {
-    return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>MadarAegis Cockpit</title>' +
+    return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>MadarAegis Cockpit v1</title>' +
            '<style>' +
-           ':root{--bg:#060913;--card:rgba(15,23,42,0.82);--border:rgba(56,189,248,0.18);--text:#e2e8f0;--muted:#94a3b8;--accent:#38bdf8;--green:#10b981;--red:#ef4444;--blue:#3b82f6;}' +
+           ':root{--bg:#060913;--sb:#0b1120;--card:rgba(15,23,42,0.88);--border:rgba(56,189,248,0.18);--text:#e2e8f0;--muted:#94a3b8;--accent:#38bdf8;--green:#10b981;--red:#ef4444;--amber:#f59e0b;--blue:#3b82f6;}' +
            '*{box-sizing:border-box;}' +
-           'body{font-family:"Inter","Segoe UI",system-ui,sans-serif;background:radial-gradient(circle at top right,#0f172a,#060913 60%);color:var(--text);margin:0;padding:28px;min-height:100vh;}' +
-           '.wrap{max-width:1280px;margin:0 auto;}' +
-           '.header{display:flex;justify-content:space-between;align-items:center;margin-bottom:22px;padding-bottom:16px;border-bottom:1px solid var(--border);}' +
-           '.brand{display:flex;align-items:center;gap:12px;}' +
-           '.shield{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,#0ea5e9,#2563eb);display:flex;align-items:center;justify-content:center;font-weight:800;color:#fff;box-shadow:0 0 20px rgba(56,189,248,0.35);}' +
-           'h1{font-size:22px;margin:0;font-weight:700;letter-spacing:-0.3px;}' +
-           '.sub{font-size:12px;color:var(--muted);margin-top:2px;}' +
-           '.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:18px;margin-bottom:18px;}' +
-           '.card{background:var(--card);backdrop-filter:blur(12px);border:1px solid var(--border);border-radius:14px;padding:18px 20px;margin-bottom:18px;box-shadow:0 10px 30px rgba(0,0,0,0.35);}' +
-           'h2{font-size:14px;text-transform:uppercase;letter-spacing:0.8px;color:var(--accent);margin:0 0 12px 0;font-weight:600;}' +
-           '.pills{display:flex;flex-wrap:wrap;gap:10px;}' +
-           '.pill{background:rgba(30,41,59,0.85);border:1px solid rgba(148,163,184,0.18);border-radius:10px;padding:8px 14px;font-size:13px;font-weight:500;}' +
-           '.pill b{color:#fff;margin-left:4px;}' +
-           'input,select{padding:10px 12px;border-radius:8px;border:1px solid rgba(148,163,184,0.25);background:rgba(2,6,23,0.7);color:#fff;font-size:13px;outline:none;}' +
-           'input:focus,select:focus{border-color:var(--accent);}' +
-           'button{padding:9px 14px;border-radius:8px;border:none;background:var(--green);color:#fff;font-size:13px;font-weight:600;cursor:pointer;transition:transform 0.12s,opacity 0.15s;margin-right:8px;}' +
-           'button:hover{opacity:0.92;transform:translateY(-1px);}' +
-           'button.warn{background:linear-gradient(135deg,#ef4444,#b91c1c);}' +
-           'button.sec{background:linear-gradient(135deg,#3b82f6,#1d4ed8);}' +
-           '.chip{background:rgba(30,41,59,0.9);color:var(--accent);border:1px solid var(--border);font-size:12px;padding:6px 11px;margin-bottom:10px;}' +
-           'ul{padding-left:18px;margin:0;}li{margin-bottom:8px;font-size:13px;line-height:1.5;}' +
-           'code{background:rgba(2,6,23,0.8);border:1px solid rgba(148,163,184,0.15);padding:3px 7px;border-radius:6px;font-family:ui-monospace,Consolas,monospace;font-size:12px;color:#7dd3fc;}' +
-           'pre{background:rgba(2,6,23,0.85);border:1px solid rgba(148,163,184,0.15);border-radius:10px;padding:12px;font-family:ui-monospace,Consolas,monospace;font-size:12px;color:#cbd5e1;white-space:pre-wrap;margin:10px 0 0 0;min-height:38px;}' +
-           '</style></head><body><div class="wrap">' +
-           '<div class="header"><div class="brand"><div class="shield">MA</div><div><h1>MadarAegis — Autonomous War-Room Cockpit</h1><div class="sub">Real-Time Trust-Boundary Defense, Shadow Traps &amp; Copilot Governance</div></div></div><div class="pill" id="liveBadge">Sync: 2s</div></div>' +
-           '<div class="card"><h2>Live Telemetry</h2><div class="pills" id="stats"><div class="pill">Loading...</div></div></div>' +
-           '<div class="card"><h2>1-Click Attack Lab</h2>' +
-           '<button class="warn" id="btnSimAtk">Simulate Hex SSRF Attack</button>' +
-           '<button class="sec" id="btnSimBen">Simulate Benign Dev (Hard Negative)</button>' +
-           '<pre id="labOut">Click a scenario above to test live detection, Shadow Trap isolation, and Hard-Negative learning.</pre></div>' +
-           '<div class="grid">' +
-           '<div class="card"><h2>ImmunityTickets ([M5] Self-Audit)</h2><ul id="tickets"></ul></div>' +
+           'body{font-family:"Inter","Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--text);margin:0;display:flex;height:100vh;overflow:hidden;}' +
+           '.sidebar{width:230px;background:var(--sb);border-right:1px solid var(--border);display:flex;flex-direction:column;padding:18px 12px;flex-shrink:0;}' +
+           '.brand{display:flex;align-items:center;gap:10px;padding:4px 8px 18px 8px;border-bottom:1px solid var(--border);margin-bottom:14px;}' +
+           '.shield{width:32px;height:32px;border-radius:9px;background:linear-gradient(135deg,#0ea5e9,#2563eb);display:flex;align-items:center;justify-content:center;font-weight:800;color:#fff;font-size:13px;}' +
+           '.navbtn{width:100%;text-align:left;padding:10px 12px;border-radius:8px;border:none;background:transparent;color:var(--muted);font-size:13px;font-weight:600;cursor:pointer;margin-bottom:4px;transition:0.15s;}' +
+           '.navbtn:hover{background:rgba(56,189,248,0.08);color:#fff;}' +
+           '.navbtn.active{background:rgba(56,189,248,0.16);color:var(--accent);border-left:3px solid var(--accent);}' +
+           '.main{flex:1;display:flex;flex-direction:column;overflow:hidden;}' +
+           '.topbar{height:54px;background:var(--sb);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:0 22px;flex-shrink:0;}' +
+           '.pills{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}' +
+           '.pill{background:rgba(30,41,59,0.85);border:1px solid rgba(148,163,184,0.2);border-radius:8px;padding:5px 11px;font-size:12px;}' +
+           '.content{flex:1;overflow-y:auto;padding:22px;}' +
+           '.view{display:none;}.view.active{display:block;}' +
+           '.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:18px;}' +
+           '.kpi{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px;}' +
+           '.kpi .lbl{font-size:11px;text-transform:uppercase;color:var(--muted);letter-spacing:0.6px;}' +
+           '.kpi .val{font-size:26px;font-weight:700;color:#fff;margin-top:6px;}' +
+           '.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:18px;margin-bottom:16px;}' +
+           'h2{font-size:13px;text-transform:uppercase;letter-spacing:0.7px;color:var(--accent);margin:0 0 12px 0;}' +
+           'button.act{padding:8px 13px;border-radius:8px;border:none;background:var(--green);color:#fff;font-size:12px;font-weight:600;cursor:pointer;margin-right:6px;}' +
+           'button.warn{background:var(--red);}button.sec{background:var(--blue);}button.chip{background:rgba(30,41,59,0.9);color:var(--accent);border:1px solid var(--border);margin-bottom:6px;}' +
+           'input,select,textarea{padding:9px 11px;border-radius:8px;border:1px solid rgba(148,163,184,0.25);background:#020617;color:#fff;font-size:13px;}' +
+           'table{width:100%;border-collapse:collapse;font-size:12px;}th,td{text-align:left;padding:8px 10px;border-bottom:1px solid rgba(148,163,184,0.12);}' +
+           'th{color:var(--muted);text-transform:uppercase;font-size:11px;}.shadow-row{background:rgba(245,158,11,0.12);color:#fcd34d;}' +
+           'pre{background:#020617;border:1px solid rgba(148,163,184,0.15);border-radius:8px;padding:12px;font-size:12px;color:#cbd5e1;white-space:pre-wrap;margin:10px 0 0 0;}' +
+           '.chat-box{display:flex;flex-direction:column;height:calc(100vh - 150px);}' +
+           '.chat-msgs{flex:1;overflow-y:auto;padding:10px;background:#020617;border:1px solid var(--border);border-radius:10px;margin-bottom:10px;}' +
+           '.msg{max-width:80%;padding:10px 14px;border-radius:10px;margin-bottom:10px;font-size:13px;line-height:1.5;white-space:pre-wrap;}' +
+           '.msg.user{margin-left:auto;background:#1d4ed8;color:#fff;}.msg.bot{background:#1e293b;color:#e2e8f0;}' +
+           '.msg .meta{font-size:11px;color:var(--muted);margin-top:4px;}' +
+           '</style></head><body>' +
+           '<div class="sidebar">' +
+           '<div class="brand"><div class="shield">MA</div><div><b>MadarAegis</b><div style="font-size:11px;color:var(--muted)">v1.0 Guardian</div></div></div>' +
+           '<button class="navbtn active" data-view="overview">Overview</button>' +
+           '<button class="navbtn" data-view="lab">Attack Lab</button>' +
+           '<button class="navbtn" data-view="logs">Logs &amp; Traps</button>' +
+           '<button class="navbtn" data-view="map">Trust Map &amp; Gates</button>' +
+           '<button class="navbtn" data-view="chat">Copilot Chat</button>' +
+           '<button class="navbtn" data-view="debug">Debug &amp; Timing</button>' +
+           '</div>' +
+           '<div class="main">' +
+           '<div class="topbar"><div class="pills" id="topStats"><div class="pill">Connecting...</div></div>' +
+           '<div><button class="act sec" id="btnDebugToggle">Debug: OFF</button><button class="act" id="btnRefresh">Refresh</button></div></div>' +
+           '<div class="content">' +
+           '<div class="view active" id="view-overview">' +
+           '<div class="kpis">' +
+           '<div class="kpi"><div class="lbl">Trust Nodes</div><div class="val" id="kpiNodes">0</div></div>' +
+           '<div class="kpi"><div class="lbl">Open ImmunityTickets</div><div class="val" id="kpiTickets">0</div></div>' +
+           '<div class="kpi"><div class="lbl">Trapped Sessions</div><div class="val" id="kpiTrapped">0</div></div>' +
+           '<div class="kpi"><div class="lbl">Avg Processing</div><div class="val" id="kpiAvgMs">0 ms</div></div>' +
+           '</div>' +
+           '<div class="card"><h2>Top Risk / Open Ticket</h2><div id="topTicket">None detected</div></div>' +
+           '<div class="card"><h2>Last 5 Critical Incidents</h2><ul id="recent5"></ul></div>' +
+           '</div>' +
+           '<div class="view" id="view-lab">' +
+           '<div class="card"><h2>Preset Attack Scenarios</h2>' +
+           '<button class="act warn" id="btnSimAtk">Hex SSRF Attack</button>' +
+           '<button class="act sec" id="btnSimBen">Benign Dev (Hard Negative)</button>' +
+           '<button class="act warn" id="btnSimTrav">Path Traversal (%252e)</button>' +
+           '<button class="act warn" id="btnSimInj">Indirect Prompt Injection</button></div>' +
+           '<div class="card"><h2>Custom Probe (No curl needed)</h2>' +
+           '<div style="display:flex;gap:8px;margin-bottom:8px;"><input id="custSess" placeholder="Session ID (e.g. S_CUSTOM_1)" style="width:25%"/>' +
+           '<input id="custEp" placeholder="Endpoint (e.g. /api/fetch)" style="width:25%"/>' +
+           '<input id="custPay" placeholder="Payload (e.g. http://0x7f000001/meta)" style="flex:1"/>' +
+           '<button class="act" id="btnSimCust">Send Probe</button></div>' +
+           '<pre id="labOut">Select a preset or send a custom probe to inspect [M2] -> [M3] -> [M4] -> [M5].</pre></div>' +
+           '</div>' +
+           '<div class="view" id="view-logs">' +
            '<div class="card"><h2>Trapped Sessions (Shadow Trap)</h2><ul id="trapped"></ul></div>' +
+           '<div class="card"><h2>Event &amp; Briefing Log</h2>' +
+           '<div style="margin-bottom:10px;"><button class="act chip" data-flt="all">All</button>' +
+           '<button class="act chip" data-flt="critical">ORANGE+RED</button>' +
+           '<button class="act chip" data-flt="shadow">Shadow Trap</button>' +
+           '<button class="act chip" data-flt="hn">Hard Negative</button></div>' +
+           '<table><thead><tr><th>Session</th><th>Endpoint</th><th>Zone</th><th>Action</th><th>Time</th><th>Brief</th></tr></thead><tbody id="logBody"></tbody></table></div>' +
            '</div>' +
-           '<div class="card"><h2>What-If Simulator ([M1])</h2>' +
-           'From: <select id="wfFrom"></select> To: <select id="wfTo"></select> ' +
-           '<button class="sec" id="btnWhatIf">Simulate Link</button></div>' +
-           '<div class="card"><h2>Recent War-Room Briefings</h2><ul id="briefs"></ul></div>' +
-           '<div class="card"><h2>[M6] Sysadmin Copilot</h2>' +
-           '<div><button class="chip" id="chipAudit">Self-Audit</button>' +
-           '<button class="chip" id="chipFetch">Inspect fetch_url</button>' +
-           '<button class="chip" id="chipTrap">Explain Latest Trap</button></div>' +
-           '<input id="cmd" style="width:68%" placeholder="Ask in English/Arabic (e.g. ماذا فعلت الجلسة S_LAB_ATK؟) or run command..."/> ' +
-           '<button id="btnRun">Run</button> <button id="btnConfirm">Confirm</button>' +
-           '<pre id="out">Ready.</pre></div>' +
+           '<div class="view" id="view-map">' +
+           '<div class="card"><h2>ImmunityTickets ([M5] Self-Audit)</h2><ul id="tickets"></ul></div>' +
+           '<div class="card"><h2>What-If Simulator ([M1])</h2>From: <select id="wfFrom"></select> To: <select id="wfTo"></select> <button class="act sec" id="btnWhatIf">Simulate Link</button><pre id="wfOut">Ready.</pre></div>' +
+           '<div class="card"><h2>[M1] Trust-Boundary Edges</h2><table><thead><tr><th>From</th><th>To</th><th>Relation</th><th>Gate</th><th>Origin</th></tr></thead><tbody id="edgeBody"></tbody></table></div>' +
            '</div>' +
+           '<div class="view" id="view-chat">' +
+           '<div class="chat-box">' +
+           '<div style="margin-bottom:8px;"><button class="act chip" id="chipAudit">Self-Audit</button><button class="act chip" id="chipFetch">Inspect fetch_url</button><button class="act chip" id="chipTrap">Explain Latest Trap</button></div>' +
+           '<div class="chat-msgs" id="chatMsgs"></div>' +
+           '<div style="display:flex;gap:8px;"><input id="cmd" style="flex:1" placeholder="Ask in English or Arabic (e.g. ماذا فعلت الجلسة S_LAB_ATK؟)..."/>' +
+           '<button class="act" id="btnRun">Send</button><button class="act sec" id="btnConfirm">Confirm</button></div>' +
+           '</div></div>' +
+           '<div class="view" id="view-debug">' +
+           '<div class="card"><h2>[M4/M6] Pipeline Timing &amp; LLM Reasoning Trace</h2><div id="dbgList">No trace entries yet.</div></div>' +
+           '</div>' +
+           '</div></div>' +
            '<script>' +
-           'const urlSec=new URLSearchParams(location.search).get("secret");' +
-           'if(urlSec){sessionStorage.setItem("aegis_secret",urlSec);}' +
-           'const sec=sessionStorage.getItem("aegis_secret")||"";' +
-           'async function api(path,method="GET",body=null){' +
-           'const opts={method,headers:{"X-Aegis-Secret":sec,"Content-Type":"application/json"}};' +
-           'if(body)opts.body=JSON.stringify(body);' +
-           'const r=await fetch(path,opts);return await r.json();}' +
-           'function clearEl(el){while(el.firstChild)el.removeChild(el.firstChild);}' +
-           'function addPill(parent,label,val){const div=document.createElement("div");div.className="pill";div.textContent=label+": ";const b=document.createElement("b");b.textContent=val;div.appendChild(b);parent.appendChild(div);}' +
-           'async function refresh(){try{const d=await api("/_aegis/status");' +
-           'const st=document.getElementById("stats");clearEl(st);' +
-           'addPill(st,"Mode",d.mode);addPill(st,"LLM",d.llm_active?"ACTIVE":"STANDBY");' +
-           'addPill(st,"M1 Nodes",d.nodes_count);addPill(st,"Edges",`${d.edges_count} (Shadow: ${d.shadow_edges})`);' +
-           'addPill(st,"Tickets",d.immunity_tickets);addPill(st,"Trapped",d.trapped_count);addPill(st,"Gates",d.applied_gates_count);' +
-           'const wfF=document.getElementById("wfFrom"),wfT=document.getElementById("wfTo");' +
-           'if(wfF.options.length===0&&d.nodes){d.nodes.forEach(n=>{const o1=document.createElement("option");o1.value=n.id;o1.textContent=n.id;wfF.appendChild(o1);const o2=document.createElement("option");o2.value=n.id;o2.textContent=n.id;wfT.appendChild(o2);});}' +
-           'const tUl=document.getElementById("tickets");clearEl(tUl);' +
-           '(d.tickets||[]).forEach(t=>{const li=document.createElement("li");const sp=document.createElement("span");sp.textContent=`${t.id} [${t.severity}] ${t.target} -> ${t.missing_gate} `;const btn=document.createElement("button");btn.textContent="Fix / Apply Gate";btn.onclick=()=>{if(confirm(`Apply ${t.missing_gate} for ${t.id}?`))runDirect(`apply gate ${t.id}`,true);};li.appendChild(sp);li.appendChild(btn);tUl.appendChild(li);});' +
-           'if(tUl.children.length===0){const li=document.createElement("li");li.textContent="None detected (Topology hardened)";tUl.appendChild(li);}' +
-           'const trUl=document.getElementById("trapped");clearEl(trUl);' +
-           '(d.trapped_sessions||[]).forEach(s=>{const li=document.createElement("li");const sp=document.createElement("span");sp.textContent=s+" ";const btn=document.createElement("button");btn.className="sec";btn.textContent="Release (False Positive)";btn.onclick=()=>runDirect(`false-positive ${s}`,false);li.appendChild(sp);li.appendChild(btn);trUl.appendChild(li);});' +
-           'if(trUl.children.length===0){const li=document.createElement("li");li.textContent="No active Shadow Traps";trUl.appendChild(li);}' +
-           'const bUl=document.getElementById("briefs");clearEl(bUl);' +
-           '(d.briefings||[]).slice().reverse().forEach(b=>{const li=document.createElement("li");const c=document.createElement("code");c.textContent=b;li.appendChild(c);bUl.appendChild(li);});' +
+           'const urlSec=new URLSearchParams(location.search).get("secret");if(urlSec){sessionStorage.setItem("aegis_secret",urlSec);}' +
+           'const sec=sessionStorage.getItem("aegis_secret")||"";let bBusy=false;let curFilter="all";let lastData=null;' +
+           'async function api(path,method="GET",body=null){const opts={method,headers:{"X-Aegis-Secret":sec,"Content-Type":"application/json"}};if(body)opts.body=JSON.stringify(body);const r=await fetch(path,opts);return await r.json();}' +
+           'function clr(el){while(el.firstChild)el.removeChild(el.firstChild);}' +
+           'document.querySelectorAll(".navbtn").forEach(b=>{b.onclick=()=>{document.querySelectorAll(".navbtn").forEach(x=>x.classList.remove("active"));document.querySelectorAll(".view").forEach(x=>x.classList.remove("active"));b.classList.add("active");document.getElementById("view-"+b.dataset.view).classList.add("active");if(b.dataset.view==="logs"&&lastData)renderLogs(lastData);};});' +
+           'document.querySelectorAll("[data-flt]").forEach(b=>{b.onclick=()=>{curFilter=b.dataset.flt;if(lastData)renderLogs(lastData);};});' +
+           'function renderLogs(d){const tb=document.getElementById("logBody");clr(tb);(d.event_logs||[]).slice().reverse().forEach(ev=>{if(curFilter==="critical"&&ev.zone!=="ORANGE"&&ev.zone!=="RED")return;if(curFilter==="shadow"&&!ev.is_shadow)return;if(curFilter==="hn"&&!ev.is_hard_negative)return;const tr=document.createElement("tr");[ev.session_id,ev.endpoint,`${ev.zone} (${Number(ev.score).toFixed(2)})`,ev.action,`${Number(ev.total_ms).toFixed(2)}ms`,ev.brief||"-"].forEach(v=>{const td=document.createElement("td");td.textContent=v;tr.appendChild(td);});tb.appendChild(tr);});}' +
+           'async function refresh(force=false){if(bBusy&&!force)return;try{const d=await api("/_aegis/status");lastData=d;' +
+           'const ts=document.getElementById("topStats");clr(ts);[`Mode: ${d.mode}`,`LLM: ${d.llm_active?"ACTIVE":"STANDBY"}`,`Nodes: ${d.nodes_count}`,`Trapped: ${d.trapped_count}`].forEach(t=>{const p=document.createElement("div");p.className="pill";p.textContent=t;ts.appendChild(p);});' +
+           'document.getElementById("btnDebugToggle").textContent=d.debug_mode?"Debug: ON":"Debug: OFF";' +
+           'document.getElementById("kpiNodes").textContent=d.nodes_count;document.getElementById("kpiTickets").textContent=d.immunity_tickets;document.getElementById("kpiTrapped").textContent=d.trapped_count;document.getElementById("kpiAvgMs").textContent=Number(d.avg_ms).toFixed(2)+" ms";' +
+           'const tt=document.getElementById("topTicket");tt.textContent=(d.tickets&&d.tickets.length>0)?`${d.tickets[0].id} [${d.tickets[0].severity}] ${d.tickets[0].target} -> Missing: ${d.tickets[0].missing_gate}`:"All paths hardened (0 open tickets)";' +
+           'const r5=document.getElementById("recent5");clr(r5);(d.briefings||[]).slice(-5).reverse().forEach(b=>{const li=document.createElement("li");const c=document.createElement("code");c.textContent=b;li.appendChild(c);r5.appendChild(li);});' +
+           'if(r5.children.length===0){const li=document.createElement("li");li.textContent="No critical incidents yet.";r5.appendChild(li);}' +
+           'const wfF=document.getElementById("wfFrom"),wfT=document.getElementById("wfTo");if(wfF.options.length===0&&d.nodes){d.nodes.forEach(n=>{const o1=document.createElement("option");o1.value=n.id;o1.textContent=n.id;wfF.appendChild(o1);const o2=document.createElement("option");o2.value=n.id;o2.textContent=n.id;wfT.appendChild(o2);});}' +
+           'const tUl=document.getElementById("tickets");clr(tUl);(d.tickets||[]).forEach(t=>{const li=document.createElement("li");const sp=document.createElement("span");sp.textContent=`${t.id} [${t.severity}] ${t.target} -> ${t.missing_gate} `;const btn=document.createElement("button");btn.className="act";btn.textContent="Fix / Apply Gate";btn.onclick=()=>{if(confirm(`Apply ${t.missing_gate}?`))runChat(`apply gate ${t.id}`,true);};li.appendChild(sp);li.appendChild(btn);tUl.appendChild(li);});if(tUl.children.length===0){const li=document.createElement("li");li.textContent="Topology hardened";tUl.appendChild(li);}' +
+           'const trUl=document.getElementById("trapped");clr(trUl);(d.trapped_sessions||[]).forEach(s=>{const li=document.createElement("li");const sp=document.createElement("span");sp.textContent=s+" ";const b1=document.createElement("button");b1.className="act sec";b1.textContent="Release FP";b1.onclick=()=>runChat(`false-positive ${s}`,false);const b2=document.createElement("button");b2.className="act warn";b2.textContent="Ban";b2.onclick=()=>{if(confirm(`Ban ${s}?`))runChat(`ban ${s}`,true);};li.appendChild(sp);li.appendChild(b1);li.appendChild(b2);trUl.appendChild(li);});if(trUl.children.length===0){const li=document.createElement("li");li.textContent="No active Shadow Traps";trUl.appendChild(li);}' +
+           'const eb=document.getElementById("edgeBody");clr(eb);(d.edges||[]).forEach(e=>{const tr=document.createElement("tr");if(e.origin==="RUNTIME_SHADOW")tr.className="shadow-row";[e.from,e.to,e.relation,e.gate,e.origin].forEach(v=>{const td=document.createElement("td");td.textContent=v;tr.appendChild(td);});eb.appendChild(tr);});' +
+           'renderLogs(d);' +
+           'const dl=document.getElementById("dbgList");clr(dl);(d.debug_trace||[]).slice().reverse().forEach(t=>{const p=document.createElement("pre");p.textContent=`[${t.kind}] Sess=${t.session_id} Ep=${t.endpoint} | M2=${Number(t.m2_ms).toFixed(2)}ms M3=${Number(t.m3_ms).toFixed(2)}ms M4=${Number(t.m4_ms).toFixed(2)}ms Total=${Number(t.total_ms).toFixed(2)}ms | Source=${t.source} (${t.fallback_reason||"OK"}) TPS=${Number(t.tokens_per_sec).toFixed(1)}\nThink: ${t.think_text||"-"}\nRaw: ${t.raw_output||"-"}`;dl.appendChild(p);});' +
            '}catch(e){}}' +
-           'async function simRun(sc){document.getElementById("labOut").textContent="Running simulation...";const j=await api("/_aegis/simulate","POST",{scenario:sc});document.getElementById("labOut").textContent=j.summary||JSON.stringify(j);refresh();}' +
-           'async function runDirect(cmd,conf){document.getElementById("out").textContent="Processing...";const j=await api("/_aegis/copilot","POST",{command:cmd,confirm:conf?1:0});document.getElementById("out").textContent=j.message;refresh();}' +
-           'function runCmd(c){runDirect(document.getElementById("cmd").value,c);}' +
-           'function quickCmd(c){document.getElementById("cmd").value=c;runDirect(c,false);}' +
-           'function runWhatIf(){const f=document.getElementById("wfFrom").value,t=document.getElementById("wfTo").value;quickCmd(`what-if ${f} -> ${t}`);}' +
+           'function addChat(who,text,meta=""){const box=document.getElementById("chatMsgs");const div=document.createElement("div");div.className="msg "+who;div.textContent=text;if(meta){const m=document.createElement("div");m.className="meta";m.textContent=meta;div.appendChild(m);}box.appendChild(div);box.scrollTop=box.scrollHeight;}' +
+           'async function simRun(sc,extra={}){bBusy=true;document.getElementById("labOut").textContent="Running simulation...";try{const j=await api("/_aegis/simulate","POST",Object.assign({scenario:sc},extra));document.getElementById("labOut").textContent=j.summary||JSON.stringify(j);}finally{bBusy=false;refresh(true);}}' +
+           'async function runChat(cmd,conf){if(!cmd)return;bBusy=true;addChat("user",cmd);try{const j=await api("/_aegis/copilot","POST",{command:cmd,confirm:conf?1:0});const ms=Number(j.elapsed_ms||0).toFixed(1);addChat("bot",j.message,`Time: ${ms}ms | Source: ${j.source||"DETERMINISTIC"}`);if(cmd.startsWith("what-if"))document.getElementById("wfOut").textContent=j.message;}finally{bBusy=false;refresh(true);}}' +
            'document.getElementById("btnSimAtk").onclick=()=>simRun("ssrf_attack");' +
            'document.getElementById("btnSimBen").onclick=()=>simRun("benign_dev");' +
-           'document.getElementById("btnWhatIf").onclick=runWhatIf;' +
-           'document.getElementById("chipAudit").onclick=()=>quickCmd("self-audit");' +
-           'document.getElementById("chipFetch").onclick=()=>quickCmd("inspect node fetch_url");' +
-           'document.getElementById("chipTrap").onclick=()=>quickCmd("inspect session S_LAB_ATK");' +
-           'document.getElementById("btnRun").onclick=()=>runCmd(false);' +
-           'document.getElementById("btnConfirm").onclick=()=>runCmd(true);' +
-           'refresh();setInterval(refresh,2000);' +
+           'document.getElementById("btnSimTrav").onclick=()=>simRun("path_traversal");' +
+           'document.getElementById("btnSimInj").onclick=()=>simRun("prompt_injection");' +
+           'document.getElementById("btnSimCust").onclick=()=>simRun("custom",{session_id:document.getElementById("custSess").value,endpoint:document.getElementById("custEp").value,payload:document.getElementById("custPay").value});' +
+           'document.getElementById("btnWhatIf").onclick=()=>runChat(`what-if ${document.getElementById("wfFrom").value} -> ${document.getElementById("wfTo").value}`,false);' +
+           'document.getElementById("chipAudit").onclick=()=>runChat("self-audit",false);' +
+           'document.getElementById("chipFetch").onclick=()=>runChat("inspect node fetch_url",false);' +
+           'document.getElementById("chipTrap").onclick=()=>runChat("inspect session S_LAB_ATK",false);' +
+           'document.getElementById("btnRun").onclick=()=>{const el=document.getElementById("cmd");const v=el.value;el.value="";runChat(v,false);};' +
+           'document.getElementById("btnConfirm").onclick=()=>{const el=document.getElementById("cmd");const v=el.value;el.value="";runChat(v,true);};' +
+           'document.getElementById("btnRefresh").onclick=()=>refresh(true);' +
+           'document.getElementById("btnDebugToggle").onclick=async()=>{await api("/_aegis/debug","POST",{});refresh(true);};' +
+           'refresh(true);setInterval(()=>refresh(false),2000);' +
            '</script></body></html>'
 }
 
