@@ -8,26 +8,38 @@
 
 load "stdlibcore.ring"
 load "ringregex.ring"
+load "madar_ai.ring"
+load "rag.ring"
 
 class EpisodicMemory {
 
-    aEpisodes    = []
-    oBgeModel    = NULL
-    oVectorDB    = NULL
-    bHasVectorDB = false
-    nDim         = 1024
+    aEpisodes     = []
+    oBgeModel     = NULL
+    oVectorDB     = NULL
+    bHasVectorDB  = false
+    cVectorDbPath = ""
+    nDim          = 1024
 
     func init(cBgePath = "", cDbPath = "") {
-        aEpisodes = []
+        aEpisodes     = []
+        cVectorDbPath = cDbPath
         if len(cBgePath) > 0 and fexists(cBgePath) and len(cDbPath) > 0 {
+            ensureDbDir(cDbPath)
             try {
                 oBgeModel = new BgeModel(cBgePath)
+                try { oBgeModel.setGPU(1) catch }
                 oVectorDB = new MadarVectorDB(nDim, cDbPath)
                 if fexists(cDbPath + ".vec") and fexists(cDbPath + ".idx") {
                     oVectorDB.loadDB(cDbPath)
                 }
                 bHasVectorDB = true
             catch
+                ? f"[VectorDB] Error initializing MadarVectorDB ({cDbPath}): {cCatchError}"
+                if oBgeModel != NULL {
+                    try { oBgeModel.close() catch }
+                    oBgeModel = NULL
+                }
+                oVectorDB    = NULL
                 bHasVectorDB = false
             }
         }
@@ -60,7 +72,11 @@ class EpisodicMemory {
                 cTag = "ATTACK"
                 if bIsHardNegative { cTag = "HARD_NEGATIVE" }
                 oVectorDB.addDocument(f"[{cTag}:{cIntent}] {cSig}", oVec)
+                if len(cVectorDbPath) > 0 {
+                    oVectorDB.saveDB(cVectorDbPath)
+                }
             catch
+                ? f"[VectorDB] Error storing/saving episode: {cCatchError}"
             }
         }
         return aEp[:id]
@@ -227,6 +243,21 @@ class EpisodicMemory {
         nUnion = len(aA) + len(aB) - nInter
         if nUnion <= 0 { return 0.0 }
         return (0.0 + nInter) / nUnion
+    }
+
+    func ensureDbDir(cDbPath) {
+        nSlash = 0
+        for i = len(cDbPath) to 1 step -1 {
+            if cDbPath[i] = "/" or cDbPath[i] = "\" { nSlash = i; exit }
+        }
+        if nSlash > 1 {
+            cDir = left(cDbPath, nSlash - 1)
+            if iswindows() {
+                try { system('mkdir "' + cDir + '" >nul 2>nul') catch }
+            else
+                try { system('mkdir -p "' + cDir + '" >/dev/null 2>&1') catch }
+            }
+        }
     }
 
     func tokenizeWords(cText) {
@@ -438,8 +469,14 @@ class AttackPrimitives {
         }
 
         # COVERT_EXFILTRATION
+        bHasCtrl = inListStr(aPrims, "CONTROL_PLANE_CROSSING")
+        bHasExtUrl = (substr(cNorm, "http://") > 0 or substr(cNorm, "https://") > 0)
+        bHasLeakParam = (substr(cNorm, "leak") > 0 or substr(cNorm, "collect") > 0 or
+                         substr(cNorm, "d=") > 0 or substr(cNorm, "secret=") > 0 or
+                         substr(cNorm, "token=") > 0)
         if oMdExfilReg.match(aDiff[:normalized]) or substr(cNorm, "webhook.site") > 0 or
-           substr(cNorm, "dns_exfil") > 0 or substr(cNorm, "exfil=") > 0 {
+           substr(cNorm, "dns_exfil") > 0 or substr(cNorm, "exfil=") > 0 or
+           (bHasCtrl and (bHasExtUrl or bHasLeakParam)) {
             addUnique(aPrims, "COVERT_EXFILTRATION")
             addUnique(aSignals, "EXFIL_CHANNEL")
         }
@@ -579,5 +616,10 @@ class AttackPrimitives {
         aNew = []
         for x in aList { aNew + x }
         return aNew
+    }
+
+    func inListStr(aList, cVal) {
+        for x in aList { if x = cVal { return true } }
+        return false
     }
 }

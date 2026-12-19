@@ -2,21 +2,23 @@
 
 ```mermaid
 flowchart LR
-    ENV["aegis_topology.json & Safe Env Scan"] --> DISC["TopologyAutoDiscover"]
+    ENV["aegis_topology.json, Scan Target IP & Env"] --> DISC["TopologyAutoDiscover"]
     DISC --> M1["[M1] SystemSelfModel (Trust Graph)"]
     REQ["Incoming HTTP / Telemetry"] --> M2["[M2] AttackPrimitives & Normalizer"]
     M2 --> M1
     M1 --> M3["[M3] BehavioralRadar (EWMA + LiveAttackGraph)"]
     M3 -->|GREEN| ALLOW["Allow / Forward Upstream & Update Baseline"]
     M3 -->|YELLOW| WATCH["Silent Watch"]
-    M3 -->|ORANGE / RED| M4["[M4] HackerBrain (Qwen / Deterministic Fallback)"]
-    M4 -->|DECEIVE_AND_TRAP| M5["[M5] Shadow Trap + Canaries"]
+    M3 -->|ORANGE / RED| FAST{"Learned Attack >= 0.82?"}
+    FAST -->|Yes| M5["[M5] Shadow Trap + Canaries (EPISODIC_LEARNED_ATTACK)"]
+    FAST -->|No| M4["[M4] HackerBrain (Qwen / Deterministic Fallback)"]
+    M4 -->|DECEIVE_AND_TRAP| M5
     M4 -->|CONTAIN_AND_BRIEF| M5
     M4 -->|ALLOW_AND_LOG| ALLOW
     M5 --> M6["[M6] SysadminCopilot (3-Tier Governance + Apply Gate)"]
     M6 -->|Closed-Loop Calibration| M2
     M6 -->|Harden Edges| M1
-    M1 & M2 & M3 & M6 <--> PERSIST["AegisPersistence (Atomic JSON + MadarVectorDB)"]
+    M1 & M2 & M3 & M6 <--> PERSIST["AegisPersistence (Atomic JSON + MadarVectorDB .vec/.idx/.meta)"]
 ```
 
 ## Operational Loops

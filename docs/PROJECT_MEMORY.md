@@ -187,8 +187,8 @@ It unifies three decoupled pillars:
   - Exposes `GET /`, `GET /api/status`, and `POST /api/chat` (verified 5/5 live HTTP checks: UI `200`, `opt_cutting_2d`, `opt_schedule`, `opt_transport`).
 
 ### 13. MadarAegis - Autonomous Hacker-Minded Cyber Guardian (`examples/MadarAegis/`)
-- **Architecture:** Standalone 6-module (`[M1]`..`[M6]`) cyber defense engine running 95% in deterministic Ring (`< 15 ms`) with optional `QwenModel` (`madar-carrier-v3-0.5b`, CPU `setGPU(0)`, `temp=0.0`, compact ChatML prompts) and `BgeModel` + `MadarVectorDB` persistence.
+- **Architecture:** Standalone 6-module (`[M1]`..`[M6]`) cyber defense engine running 95% in deterministic Ring (`< 15 ms`) with optional `QwenModel` (`madar-carrier-v3-0.5b`, CPU `setGPU(0)`, `temp=0.0`, compact ChatML prompts) and `BgeModel` + `MadarVectorDB` (`load "madar_ai.ring"` + `load "rag.ring"`, constructor `MadarVectorDB(1024, cDbPath)`, `addDocument(cText, oVec)`, `query(oVec, nTopK, fMinScore)`, immediate `saveDB(cDbPath)` writing `.vec/.idx/.meta`).
 - **Ring Semantics Note:** Ring passes objects/lists by value unless wrapped in `ref(...)`; shared cross-module references (`SysadminCopilot`, `ShadowSessionRouter`, `AegisPersistence.loadState`) must use `ref(...)`. Also `simplejson.ring`'s `json_decode()` represents JSON `true` as `"__JSON_TRUE__"`.
-- **Operational Server (`aegis_server.ring`):** `RingHTTPLib` Reverse Proxy + `/_aegis/*` War-Room SOC & Telemetry Ingestor gated by `MADAR_AEGIS_SECRET`, HTML-escaped UI, and atomic `.tmp` JSON state writes (`data/aegis_state.json`).
+- **Operational Server (`aegis_server.ring`):** `RingHTTPLib` Reverse Proxy + `/_aegis/*` 6-View War-Room Cockpit, Attack Lab (`/_aegis/simulate`), Scan Target IP (`/_aegis/scan`), & Telemetry Ingestor (`/_aegis/ingest`) on default port `8095` gated by `MADAR_AEGIS_SECRET` / `data/.aegis_secret`, XSS-safe `textContent` DOM updates, and atomic `.tmp` JSON state writes (`data/aegis_state.json`).
 - **Verification (`examples/MadarAegis/tests/run_all_tests.ring`):** **8/8 Suites Passed (37/37 assertions)**; wired into `.github/workflows/sanitizers.yml`.
 

@@ -287,7 +287,10 @@ class MadarAegisApp {
     */
     func mapEndpointToNode(cPath) {
         cLow = lower(trim(cPath))
-        if substr(cLow, "/fetch") > 0 or substr(cLow, "/proxy") > 0 {
+        if substr(cLow, "/fetch") > 0 or substr(cLow, "/proxy") > 0 or
+           substr(cLow, "/agent") > 0 or substr(cLow, "/mcp") > 0 or
+           substr(cLow, "/assistant") > 0 {
+            if oM1.getNode("agent_core") != NULL { return "agent_core" }
             return "fetch_url"
         }
         if substr(cLow, "/read") > 0 or substr(cLow, "/file") > 0 or substr(cLow, "/env") > 0 {

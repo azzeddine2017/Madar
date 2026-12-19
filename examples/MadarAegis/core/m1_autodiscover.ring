@@ -119,9 +119,9 @@ class TopologyAutoDiscover {
                 [11434, "COMPONENT", 2, "HIGH",     "Local Ollama LLM service (port 11434)"]
             ]
             for aP in aPorts {
-                nPort = aP[1]
-                if isLocalPortOpen(nPort) {
-                    cNodeId = f"svc_port_{nPort}"
+                nProbePort = aP[1]
+                if isLocalPortOpen(nProbePort) {
+                    cNodeId = f"svc_port_{nProbePort}"
                     if oM1.getNode(cNodeId) = NULL {
                         oM1.addNode(cNodeId, aP[2], aP[3], aP[4], aP[5])
                         oM1.recordRuntimeEdge("public_api", cNodeId, "AUTO_DISCOVERED_PORT")
@@ -202,17 +202,81 @@ class TopologyAutoDiscover {
     * Description: Short-timeout (80ms) local TCP connect probe via libcurl.
     */
     func isLocalPortOpen(nPort) {
+        return isTargetPortOpen("127.0.0.1", nPort)
+    }
+
+    /*
+    * Function: isTargetPortOpen
+    * Description: Short-timeout (80ms) TCP connect probe against cIp:nPort.
+    */
+    func isTargetPortOpen(cIp, nPort) {
         pCurl = curl_easy_init()
         if isnull(pCurl) { return false }
-        cUrl = f"http://127.0.0.1:{nPort}/"
+        cUrl = f"http://{cIp}:{nPort}/"
         curl_easy_setopt(pCurl, CURLOPT_URL, cUrl)
         curl_easy_setopt(pCurl, CURLOPT_CONNECTTIMEOUT_MS, 80)
         curl_easy_setopt(pCurl, CURLOPT_TIMEOUT_MS, 100)
         curl_easy_setopt(pCurl, CURLOPT_NOBODY, 1)
         nRes = curl_easy_perform(pCurl)
         curl_easy_cleanup(pCurl)
-        # CURLE_OK (0) or CURLE_GOT_NOTHING (52, e.g. Redis) or CURLE_UNSUPPORTED_PROTOCOL
         return (nRes = 0 or nRes = 52 or nRes = 8)
+    }
+
+    /*
+    * Function: scanTargetIP
+    * Description: Probes common service ports on cIp, registers discovered
+    *              nodes/edges in M1, updates M2 preconditions, and returns
+    *              open ports + new ImmunityTickets.
+    */
+    func scanTargetIP(cIp, oM1, oM2 = NULL, oM5 = NULL, oM4 = NULL) {
+        if not isstring(cIp) or len(trim(cIp)) = 0 { cIp = "127.0.0.1" }
+        cIp = trim(cIp)
+        cCleanIp = substr(substr(cIp, ".", "_"), ":", "_")
+
+        aPorts = [
+            [22,    "SINK",      3, "CRITICAL", "SSH remote shell"],
+            [80,    "COMPONENT", 1, "MEDIUM",   "HTTP service"],
+            [443,   "COMPONENT", 1, "MEDIUM",   "HTTPS service"],
+            [3000,  "COMPONENT", 1, "HIGH",     "Web/API app port 3000"],
+            [5000,  "COMPONENT", 1, "HIGH",     "Flask/API app port 5000"],
+            [6379,  "ASSET",     3, "CRITICAL", "Redis cache/DB"],
+            [8000,  "COMPONENT", 1, "MEDIUM",   "HTTP app port 8000"],
+            [8080,  "COMPONENT", 1, "MEDIUM",   "HTTP proxy/app port 8080"],
+            [8090,  "COMPONENT", 1, "HIGH",     "MadarSentinel/API port 8090"],
+            [8095,  "COMPONENT", 1, "MEDIUM",   "MadarAegis Cockpit port 8095"],
+            [11434, "COMPONENT", 2, "HIGH",     "Ollama LLM API port 11434"]
+        ]
+
+        aOpenPorts = []
+        nAdded     = 0
+        for aP in aPorts {
+            nScanPort = aP[1]
+            if isTargetPortOpen(cIp, nScanPort) {
+                aOpenPorts + nScanPort
+                cNodeId = f"svc_{cCleanIp}_{nScanPort}"
+                if oM1.getNode(cNodeId) = NULL {
+                    oM1.addNode(cNodeId, aP[2], aP[3], aP[4], f"{aP[5]} on {cIp}:{nScanPort}")
+                    oM1.recordRuntimeEdge("public_api", cNodeId, "SCAN_DISCOVERED_PORT")
+                    nAdded++
+                    nAutoDiscoveredCount++
+                }
+            }
+        }
+
+        if oM2 != NULL {
+            oM2.matchPreconditions(oM1)
+        }
+        aTickets = []
+        if oM5 != NULL and oM4 != NULL {
+            aTickets = oM5.runSelfAudit(oM1, oM2, oM4)
+        }
+
+        return [
+            :ip          = cIp,
+            :open_ports  = aOpenPorts,
+            :nodes_added = nAdded,
+            :tickets     = aTickets
+        ]
     }
 
     /*

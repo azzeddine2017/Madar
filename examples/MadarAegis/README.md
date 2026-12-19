@@ -2,11 +2,11 @@
 
 `MadarAegis` is a standalone, production-ready autonomous cyber defense system built inside `examples/MadarAegis/` on the **Madar** runtime (AI-Native Ring 1.27).
 
-## Zero-Friction 1-Command Quick Start
-No `--upstream` or manual `MADAR_AEGIS_SECRET` setup is required. `MadarAegis` auto-generates a local secret in `data/.aegis_secret` and prints your clickable War-Room Cockpit URL:
+## Zero-Friction 1-Command Quick Start (Default Port `8095`)
+No `--upstream` or manual `MADAR_AEGIS_SECRET` setup is required. `MadarAegis` listens on `127.0.0.1:8095`, auto-generates a local secret in `data/.aegis_secret`, and prints your clickable War-Room Cockpit URL (`http://127.0.0.1:8095/_aegis/soc?secret=...`):
 
 ```powershell
-# Windows (Standalone Cockpit + 1-Click Attack Lab)
+# Windows (Standalone Cockpit + Sensors + 1-Click Attack Lab on port 8095)
 aegis.bat --open
 
 # Linux / macOS
@@ -14,8 +14,11 @@ chmod +x aegis.sh
 ./aegis.sh --open
 
 # Or directly via Ring
-ring aegis.ring --open
+ring aegis.ring --port 8095 --open
 ```
+
+### VectorDB Semantic Episodic Memory (`VectorDB: ACTIVE`)
+When `models/bge-m3-q4_0.gguf` is present, `MadarAegis` automatically activates `BgeModel` + `MadarVectorDB` (`1024`-dim) and immediately persists learned attack tactics and Hard Negatives to `data/aegis_episodic.vec`, `data/aegis_episodic.idx`, and `data/aegis_episodic.meta` on every `storeEpisode()` call. In headless CI without weights, it falls back cleanly to in-memory Jaccard matching.
 
 ### Useful Modes
 - **Protect a backend app (Reverse Proxy):** `aegis.bat --protect 127.0.0.1:3000 --open`
@@ -26,9 +29,9 @@ ring aegis.ring --open
 When you run `aegis.bat --open` (or `aegis.bat --llm --open`), the browser opens the **Sidebar Multi-View Cockpit** automatically with your local secret (`data/.aegis_secret`).
 
 1. **Overview:** 4 KPI cards (`Trust Nodes`, `Open ImmunityTickets`, `Trapped Sessions`, `Avg Processing`), top open ticket, and last 5 critical incidents.
-2. **Attack Lab (No `curl` needed):** 4 preset scenarios (*Hex SSRF*, *Benign Dev Hard Negative*, *Path Traversal*, *Indirect Prompt Injection*) plus a **Custom Probe** form (`Session ID`, `Endpoint`, `Payload`) showing `[M2] -> [M3] -> [M4] -> [M5]` results.
+2. **Attack Lab (No `curl` needed):** 4 preset scenarios (*Hex SSRF*, *Benign Dev Hard Negative*, *Path Traversal*, *Indirect Prompt Injection* on `/api/agent` testing `CONTROL_PLANE_CROSSING` + `COVERT_EXFILTRATION`) plus a **Custom Probe** form (`Session ID`, `Endpoint`, `Payload`) showing `[M2] -> [M3] -> [M4] -> [M5]` results.
 3. **Logs & Traps:** Trapped sessions (`Release FP` / `Ban`) and filterable Event & Briefing log (`All`, `ORANGE+RED`, `Shadow Trap`, `Hard Negative`).
-4. **Trust Map & Gates:** `[M1]` edges table (highlighting live `RUNTIME_SHADOW` drift), `ImmunityTickets` (`Fix / Apply Gate`), and `What-If` simulator.
+4. **Trust Map & Gates:** **Scan Target IP** (`POST /_aegis/scan`) to probe common ports (`22, 80, 443, 3000, 5000, 6379, 8000, 8080, 8090, 8095, 11434`) on `127.0.0.1` or LAN IPs and surface open services/risks, `[M1]` edges table (`RUNTIME_SHADOW` highlighted), `ImmunityTickets` (`Fix / Apply Gate`), and `What-If` simulator.
 5. **Copilot Chat (`[M6]`):** Full-height chat UI with quick chips and per-reply timing/source badges (`Time: ...ms | Source: QWEN_LLM / DETERMINISTIC`).
 6. **Debug & Timing (`--debug` or topbar toggle):** Per-stage timing (`m2_ms`, `m3_ms`, `m4_ms`, `total_ms`), `tokens/sec`, `fallback_reason`, `raw_output`, and full `<think>...</think>` reasoning.
 

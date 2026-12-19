@@ -11,7 +11,7 @@ load "madar_ai.ring"
 load "aegis_app.ring"
 load "core/aegis_server_helpers.ring"
 
-nPort           = 8095
+nServerPort     = 8095
 cAegisSecret    = ""
 cSecretSource   = ""
 cUpstreamTarget = ""
@@ -29,8 +29,8 @@ func main() {
     for i = 1 to nArgs {
         cArg = lower(trim(sysargv[i]))
         if cArg = "--port" and i < nArgs {
-            nPort = 0 + sysargv[i + 1]
-            if nPort <= 0 { nPort = 8095 }
+            nServerPort = 0 + sysargv[i + 1]
+            if nServerPort <= 0 { nServerPort = 8095 }
         }
         if (cArg = "--upstream" or cArg = "--protect") and i < nArgs {
             cUpstreamTarget = trim(sysargv[i + 1])
@@ -75,6 +75,7 @@ func main() {
     oServer.route(:Post, "/_aegis/ingest",   :handleIngest)
     oServer.route(:Post, "/_aegis/copilot",  :handleCopilot)
     oServer.route(:Post, "/_aegis/simulate", :handleSimulate)
+    oServer.route(:Post, "/_aegis/scan",     :handleScan)
     oServer.route(:Post, "/_aegis/debug",    :handleToggleDebug)
     oServer.route(:Get,  "/favicon.ico", func {
         oServer.response().setStatus(204)
@@ -89,9 +90,9 @@ func main() {
         oServer.route(:Get, "/", :handleSocDashboard)
     }
 
-    cSocUrl = f"http://127.0.0.1:{nPort}/_aegis/soc?secret={cAegisSecret}"
+    cSocUrl = f"http://127.0.0.1:{nServerPort}/_aegis/soc?secret={cAegisSecret}"
     ? "===================================================================="
-    ? f"  MadarAegis Guardian Cockpit listening on http://127.0.0.1:{nPort}"
+    ? f"  MadarAegis Guardian Cockpit listening on http://127.0.0.1:{nServerPort}"
     ? f"  War-Room URL: {cSocUrl}"
     ? f"  Secret Source: {cSecretSource} (data/.aegis_secret)"
     cModeLabel = "Standalone Cockpit + Ingest"
@@ -109,7 +110,7 @@ func main() {
         openDefaultBrowser(cSocUrl)
     }
 
-    oServer.listen("127.0.0.1", nPort)
+    oServer.listen("127.0.0.1", nServerPort)
 }
 
 func openDefaultBrowser(cUrl) {
@@ -187,6 +188,30 @@ func handleToggleDebug() {
     if oApp.bDebugMode { cDbg = "true" }
     oServer.response().setStatus(200)
     oServer.setContent('{"status":"ok","debug_mode":' + cDbg + '}', "application/json")
+}
+
+func handleScan() {
+    if not verifyAegisSecret() { return }
+    cBody = trim(oServer.request().body())
+    aReq = []
+    try { aReq = json_decode(cBody) catch }
+    cIp = getJsonStr(aReq, "ip", "127.0.0.1")
+    oScan = oApp.oDiscover.scanTargetIP(cIp, ref(oApp.oM1), ref(oApp.oM2), ref(oApp.oM5), ref(oApp.oM4))
+    oApp.savePersistentState()
+
+    cPortsStr = "["
+    for i = 1 to len(oScan[:open_ports]) {
+        if i > 1 { cPortsStr += "," }
+        cPortsStr += "" + oScan[:open_ports][i]
+    }
+    cPortsStr += "]"
+
+    cJson = '{"status":"ok","ip":"' + escSJson(oScan[:ip]) +
+            '","open_ports":' + cPortsStr +
+            ',"nodes_added":' + oScan[:nodes_added] +
+            ',"immunity_tickets":' + len(oScan[:tickets]) + '}'
+    oServer.response().setStatus(200)
+    oServer.setContent(cJson, "application/json")
 }
 
 func handleSimulate() {
@@ -412,6 +437,9 @@ func buildWarRoomHTML() {
            '<table><thead><tr><th>Session</th><th>Endpoint</th><th>Zone</th><th>Action</th><th>Time</th><th>Brief</th></tr></thead><tbody id="logBody"></tbody></table></div>' +
            '</div>' +
            '<div class="view" id="view-map">' +
+           '<div class="card"><h2>Scan Target IP ([M1] Active Discovery)</h2>' +
+           '<input id="scanIp" value="127.0.0.1" placeholder="Target IP (e.g. 127.0.0.1)" style="width:220px"/> ' +
+           '<button class="act sec" id="btnScanIp">Scan IP</button><pre id="scanOut">Enter a local or LAN IP to probe common ports and update [M1] &amp; ImmunityTickets.</pre></div>' +
            '<div class="card"><h2>ImmunityTickets ([M5] Self-Audit)</h2><ul id="tickets"></ul></div>' +
            '<div class="card"><h2>What-If Simulator ([M1])</h2>From: <select id="wfFrom"></select> To: <select id="wfTo"></select> <button class="act sec" id="btnWhatIf">Simulate Link</button><pre id="wfOut">Ready.</pre></div>' +
            '<div class="card"><h2>[M1] Trust-Boundary Edges</h2><table><thead><tr><th>From</th><th>To</th><th>Relation</th><th>Gate</th><th>Origin</th></tr></thead><tbody id="edgeBody"></tbody></table></div>' +
@@ -465,6 +493,7 @@ func buildWarRoomHTML() {
            'document.getElementById("btnRun").onclick=()=>{const el=document.getElementById("cmd");const v=el.value;el.value="";runChat(v,false);};' +
            'document.getElementById("btnConfirm").onclick=()=>{const el=document.getElementById("cmd");const v=el.value;el.value="";runChat(v,true);};' +
            'document.getElementById("btnRefresh").onclick=()=>refresh(true);' +
+           'document.getElementById("btnScanIp").onclick=async()=>{const ip=document.getElementById("scanIp").value||"127.0.0.1";document.getElementById("scanOut").textContent=`Scanning ${ip}...`;const j=await api("/_aegis/scan","POST",{ip});document.getElementById("scanOut").textContent=`IP: ${j.ip} | Open Ports: [${(j.open_ports||[]).join(", ")}] | Nodes Added: ${j.nodes_added} | ImmunityTickets: ${j.immunity_tickets}`;refresh(true);};' +
            'document.getElementById("btnDebugToggle").onclick=async()=>{await api("/_aegis/debug","POST",{});refresh(true);};' +
            'refresh(true);setInterval(()=>refresh(false),2000);' +
            '</script></body></html>'
