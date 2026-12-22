@@ -13,8 +13,8 @@ load "libcurl.ring"
 
 class TopologyAutoDiscover {
 
-    nAutoDiscoveredCount = 0
-    aDiscoveredLogs      = []
+    nAutoDiscoveredCount
+    aDiscoveredLogs
 
     func init() {
         nAutoDiscoveredCount = 0
@@ -37,23 +37,23 @@ class TopologyAutoDiscover {
                 aTopo = json_decode(cRaw)
                 if islist(aTopo) {
                     aNodes = getFieldList(aTopo, "nodes")
-                    for oN in aNodes {
-                        cId   = getFieldStr(oN, "id", "")
-                        cType = getFieldStr(oN, "type", "COMPONENT")
-                        nZone = getFieldNum(oN, "zone", 1)
-                        cSens = getFieldStr(oN, "sensitivity", "LOW")
-                        cInt  = getFieldStr(oN, "intent", "")
+                    for oNode in aNodes {
+                        cId   = getFieldStr(oNode, "id", "")
+                        cType = getFieldStr(oNode, "type", "COMPONENT")
+                        nZone = getFieldNum(oNode, "zone", 1)
+                        cSens = getFieldStr(oNode, "sensitivity", "LOW")
+                        cInt  = getFieldStr(oNode, "intent", "")
                         if len(cId) > 0 {
                             oM1.addNode(cId, cType, nZone, cSens, cInt)
                             nLoadedNodes++
                         }
                     }
                     aEdges = getFieldList(aTopo, "edges")
-                    for oE in aEdges {
-                        cFrom  = getFieldStr(oE, "from", "")
-                        cTo    = getFieldStr(oE, "to", "")
-                        cRel   = getFieldStr(oE, "relation", "FLOW")
-                        aGates = getFieldList(oE, "gates")
+                    for oEdge in aEdges {
+                        cFrom  = getFieldStr(oEdge, "from", "")
+                        cTo    = getFieldStr(oEdge, "to", "")
+                        cRel   = getFieldStr(oEdge, "relation", "FLOW")
+                        aGates = getFieldList(oEdge, "gates")
                         if len(cFrom) > 0 and len(cTo) > 0 {
                             oM1.addEdge(cFrom, cTo, cRel, aGates, "STATIC")
                             nLoadedEdges++

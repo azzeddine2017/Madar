@@ -75,6 +75,7 @@ func main() {
     oServer.route(:Post, "/_aegis/ingest",   :handleIngest)
     oServer.route(:Post, "/_aegis/copilot",  :handleCopilot)
     oServer.route(:Post, "/_aegis/simulate", :handleSimulate)
+    oServer.route(:Post, "/_aegis/audit",    :handleAudit)
     oServer.route(:Post, "/_aegis/scan",     :handleScan)
     oServer.route(:Post, "/_aegis/debug",    :handleToggleDebug)
     oServer.route(:Get,  "/favicon.ico", func {
@@ -214,12 +215,20 @@ func handleScan() {
     oServer.setContent(cJson, "application/json")
 }
 
+func handleAudit() {
+    if not verifyAegisSecret() { return }
+    cJson = runProactiveAuditJSON(oApp)
+    oServer.response().setStatus(200)
+    oServer.setContent(cJson, "application/json")
+}
+
 func handleSimulate() {
     if not verifyAegisSecret() { return }
     cBody = trim(oServer.request().body())
     aReq = []
     try { aReq = json_decode(cBody) catch }
-    cScenario = getJsonStr(aReq, "scenario", "ssrf_attack")
+    cScenario = getJsonStr(aReq, "scenario", "")
+    if len(trim(cScenario)) = 0 { cScenario = getJsonStr(aReq, "type", "ssrf_attack") }
     cCustSess = getJsonStr(aReq, "session_id", "")
     cCustEp   = getJsonStr(aReq, "endpoint", "")
     cCustPay  = getJsonStr(aReq, "payload", "")
@@ -437,6 +446,10 @@ func buildWarRoomHTML() {
            '<table><thead><tr><th>Session</th><th>Endpoint</th><th>Zone</th><th>Action</th><th>Time</th><th>Brief</th></tr></thead><tbody id="logBody"></tbody></table></div>' +
            '</div>' +
            '<div class="view" id="view-map">' +
+           '<div class="card"><h2>Proactive Red-Team &amp; Hypothesis Lab ([M4] + [M5] + VectorDB)</h2>' +
+           '<button class="act sec" id="btnRunAudit">Run Proactive Self-Audit</button>' +
+           '<button class="act warn" id="btnUnattacked">Test Un-attacked Flaw ($50 Refund AI)</button>' +
+           '<pre id="hypOut">Run a proactive self-audit or test an un-attacked topology to synthesize Zero-Day hypotheses, MITRE refs, and VectorDB vaccines.</pre></div>' +
            '<div class="card"><h2>Scan Target IP ([M1] Active Discovery)</h2>' +
            '<input id="scanIp" value="127.0.0.1" placeholder="Target IP (e.g. 127.0.0.1)" style="width:220px"/> ' +
            '<button class="act sec" id="btnScanIp">Scan IP</button><pre id="scanOut">Enter a local or LAN IP to probe common ports and update [M1] &amp; ImmunityTickets.</pre></div>' +
@@ -494,6 +507,8 @@ func buildWarRoomHTML() {
            'document.getElementById("btnConfirm").onclick=()=>{const el=document.getElementById("cmd");const v=el.value;el.value="";runChat(v,true);};' +
            'document.getElementById("btnRefresh").onclick=()=>refresh(true);' +
            'document.getElementById("btnScanIp").onclick=async()=>{const ip=document.getElementById("scanIp").value||"127.0.0.1";document.getElementById("scanOut").textContent=`Scanning ${ip}...`;const j=await api("/_aegis/scan","POST",{ip});document.getElementById("scanOut").textContent=`IP: ${j.ip} | Open Ports: [${(j.open_ports||[]).join(", ")}] | Nodes Added: ${j.nodes_added} | ImmunityTickets: ${j.immunity_tickets}`;refresh(true);};' +
+           'document.getElementById("btnRunAudit").onclick=async()=>{bBusy=true;document.getElementById("hypOut").textContent="Running Proactive Self-Audit...";try{const j=await api("/_aegis/audit","POST",{});const lines=(j.tickets||[]).map(t=>`${t.id} [${t.severity}] ${t.weakness_type||t.target} | Hyp: ${t.attack_hypothesis} | Gate: ${t.recommended_gate} | MITRE: ${(t.mitre_refs||[]).join(", ")} | Vaccinated: ${t.vaccinated}`);document.getElementById("hypOut").textContent=lines.length?lines.join("\n"):"Topology hardened (0 open tickets)";}finally{bBusy=false;refresh(true);}};' +
+           'document.getElementById("btnUnattacked").onclick=async()=>{bBusy=true;document.getElementById("hypOut").textContent="Synthesizing Zero-Day hypothesis on Z0_Support_Chat -> AI_Responder -> Z3_Refund_API...";try{const j=await api("/_aegis/simulate","POST",{type:"unattacked_hypothesis"});document.getElementById("hypOut").textContent=j.summary||JSON.stringify(j);}finally{bBusy=false;refresh(true);}};' +
            'document.getElementById("btnDebugToggle").onclick=async()=>{await api("/_aegis/debug","POST",{});refresh(true);};' +
            'refresh(true);setInterval(()=>refresh(false),2000);' +
            '</script></body></html>'

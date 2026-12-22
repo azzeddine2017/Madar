@@ -59,8 +59,10 @@ func main() {
     oM4 = new HackerBrain()
     aTickets = oM5.runSelfAudit(oM1, oM2, oM4)
     if len(aTickets) >= 1 and aTickets[1][:verified_in_twin] = true and
-       aTickets[1][:missing_m1_gate] = "Post_DNS_RFC1918_Egress_Gate" {
-        ? "[PASS] 4. ProactiveRedTeamer verified un-gated path & emitted target-aware ImmunityTicket."
+       aTickets[1][:missing_m1_gate] = "Post_DNS_RFC1918_Egress_Gate" and
+       islist(aTickets[1][:mitre_refs]) and len(aTickets[1][:mitre_refs]) >= 1 and
+       len("" + aTickets[1][:attack_hypothesis]) > 0 {
+        ? "[PASS] 4. ProactiveRedTeamer verified un-gated path & emitted MITRE-enriched ImmunityTicket."
         nPassed++
     else
         ? "[FAIL] 4. ProactiveRedTeamer failed."

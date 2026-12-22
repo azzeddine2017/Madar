@@ -152,7 +152,12 @@ class SysadminCopilot {
                 if len(aBlast) > 0 { cBlast = joinList(aBlast, ",") }
             }
         }
-        return f"[WAR-ROOM BRIEF] Session={cSessionId} | Zone={oRadarRes[:zone]} ({oRadarRes[:score]}) | Profile={oBrainRes[:attacker_profile]} | Action={oBrainRes[:action]} [{cTier}] | BlastRadius={cBlast} | Evidence={cSafeEv}"
+        cMitreStr = "NONE"
+        if oM2 != NULL and oRadarRes[:dossier] != NULL and islist(oRadarRes[:dossier][:primitives]) {
+            aMitre = oM2.mapPrimitivesToMitre(oRadarRes[:dossier][:primitives])
+            if len(aMitre) > 0 { cMitreStr = joinList(aMitre, "; ") }
+        }
+        return f"[WAR-ROOM BRIEF] Session={cSessionId} | Zone={oRadarRes[:zone]} ({oRadarRes[:score]}) | Profile={oBrainRes[:attacker_profile]} | Action={oBrainRes[:action]} [{cTier}] | BlastRadius={cBlast} | MITRE={cMitreStr} | Evidence={cSafeEv}"
     }
 
     /*

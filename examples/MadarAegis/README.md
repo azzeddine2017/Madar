@@ -31,7 +31,10 @@ When you run `aegis.bat --open` (or `aegis.bat --llm --open`), the browser opens
 1. **Overview:** 4 KPI cards (`Trust Nodes`, `Open ImmunityTickets`, `Trapped Sessions`, `Avg Processing`), top open ticket, and last 5 critical incidents.
 2. **Attack Lab (No `curl` needed):** 4 preset scenarios (*Hex SSRF*, *Benign Dev Hard Negative*, *Path Traversal*, *Indirect Prompt Injection* on `/api/agent` testing `CONTROL_PLANE_CROSSING` + `COVERT_EXFILTRATION`) plus a **Custom Probe** form (`Session ID`, `Endpoint`, `Payload`) showing `[M2] -> [M3] -> [M4] -> [M5]` results.
 3. **Logs & Traps:** Trapped sessions (`Release FP` / `Ban`) and filterable Event & Briefing log (`All`, `ORANGE+RED`, `Shadow Trap`, `Hard Negative`).
-4. **Trust Map & Gates:** **Scan Target IP** (`POST /_aegis/scan`) to probe common ports (`22, 80, 443, 3000, 5000, 6379, 8000, 8080, 8090, 8095, 11434`) on `127.0.0.1` or LAN IPs and surface open services/risks, `[M1]` edges table (`RUNTIME_SHADOW` highlighted), `ImmunityTickets` (`Fix / Apply Gate`), and `What-If` simulator.
+4. **Trust Map & Gates:**
+   - **Proactive Red-Team & Hypothesis Lab (`POST /_aegis/audit`):** Click **Run Proactive Self-Audit** to synthesize Zero-Day hypotheses (`[MODE: M4_HYPOTHESIS]`), test them in the Shadow Digital Twin, map `MITRE ATT&CK / ATLAS` IDs, and auto-vaccinate `MadarVectorDB` (`vaccinateFromAudit()`). Click **Test Un-attacked Flaw ($50 Refund AI)** (`unattacked_hypothesis`) to simulate a `Prompt_Only_$50_Limit` bypass and see live VectorDB vaccination without mutating `[M1]`.
+   - **Scan Target IP (`POST /_aegis/scan`):** Probe common ports (`22, 80, 443, 3000, 5000, 6379, 8000, 8080, 8090, 8095, 11434`) on `127.0.0.1` or LAN IPs and surface open services/risks.
+   - `[M1]` edges table (`RUNTIME_SHADOW` highlighted), `ImmunityTickets` (`Fix / Apply Gate`), and `What-If` simulator.
 5. **Copilot Chat (`[M6]`):** Full-height chat UI with quick chips and per-reply timing/source badges (`Time: ...ms | Source: QWEN_LLM / DETERMINISTIC`).
 6. **Debug & Timing (`--debug` or topbar toggle):** Per-stage timing (`m2_ms`, `m3_ms`, `m4_ms`, `total_ms`), `tokens/sec`, `fallback_reason`, `raw_output`, and full `<think>...</think>` reasoning.
 

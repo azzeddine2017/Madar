@@ -210,6 +210,23 @@ class MadarAegisApp {
                 cAction = "ALLOW_AND_LOG"
                 cSrc    = "EPISODIC_HARD_NEGATIVE"
                 bIsHN   = true
+            elseif oM2.oMemory.queryLearnedAttack(aPrims, cPayload, 0.78) != NULL
+                oLearnedHit = oM2.oMemory.queryLearnedAttack(aPrims, cPayload, 0.78)
+                oEpHit      = oLearnedHit[:episode]
+                oBrainRes   = [
+                    :attacker_profile = "KNOWN_LEARNED_TACTIC",
+                    :intent           = oEpHit[:intent],
+                    :next_move        = "REPEAT_OR_PIVOT",
+                    :evasion_risk     = "HIGH",
+                    :innocent_alt     = "None (matched learned attack episode)",
+                    :action           = "DECEIVE_AND_TRAP",
+                    :confidence       = oLearnedHit[:score],
+                    :source           = "EPISODIC_LEARNED_ATTACK"
+                ]
+                cAction = "DECEIVE_AND_TRAP"
+                cSrc    = "EPISODIC_LEARNED_ATTACK"
+                oM5.activateTrap(cSessionId)
+                oShadow = oM5.respondInShadow(cSessionId, cEndpoint, cPayload)
             else
                 cAction = "SILENT_WATCH"
             }
@@ -317,6 +334,40 @@ class MadarAegisApp {
             oDiscover.observeRuntimeTraffic(oM1, cSourceNode, cEndpoint, "TELEMETRY_FLOW")
         }
         return processEvent(cSessionId, cEndpoint, cPayload, nLatencyMs, bIsError, cEndpoint)
+    }
+
+    /*
+    * Function: vaccinateFromAudit
+    * Description: Auto-vaccinates EpisodicMemory (MadarVectorDB) from verified
+    *              Shadow-Twin ImmunityTickets (deduplicated, never if Hard Negative).
+    */
+    func vaccinateFromAudit(aTickets) {
+        if not islist(aTickets) or len(aTickets) = 0 { return 0 }
+        nVaccinated = 0
+        for oT in aTickets {
+            if oT[:verified_in_twin] != true { loop }
+            aPrims = oT[:primitive_chain]
+            if not islist(aPrims) or len(aPrims) = 0 {
+                aPrims = ["BOUNDARY_ESCAPE"]
+            }
+            cSample = "" + oT[:poc_payload]
+            if len(trim(cSample)) = 0 { cSample = "" + oT[:poc_test_idea] }
+            if len(trim(cSample)) = 0 { loop }
+
+            if oM2.oMemory.hasHardNegativeMatch(cSample, aPrims) { loop }
+            if oM2.oMemory.hasExactSample(cSample, false) { loop }
+            oDup = oM2.oMemory.queryLearnedAttack(aPrims, cSample, 0.85)
+            if oDup != NULL { loop }
+
+            cIntent = "" + oT[:attack_hypothesis]
+            if len(trim(cIntent)) = 0 { cIntent = "PROACTIVE_" + oT[:target] }
+            oM2.oMemory.storeEpisode(aPrims, "PROACTIVE_VACCINE", cIntent, false, cSample)
+            nVaccinated++
+        }
+        if nVaccinated > 0 {
+            savePersistentState()
+        }
+        return nVaccinated
     }
 
     /*

@@ -209,16 +209,28 @@ class ProactiveRedTeamer {
                 if len(aRes[:primitives]) > 0 {
                     nTicketSeq++
                     cTarget = oHyp[:target]
+                    cRecGate = suggestGate(oHyp[:primitive_chain], cTarget)
+                    if islist(oHyp) and len(oHyp[:recommended_gate]) > 0 and substr(upper(oHyp[:weakness_type]), "PROMPT_ONLY") > 0 {
+                        cRecGate = oHyp[:recommended_gate]
+                    }
+                    aMitre = oM2.mapPrimitivesToMitre(oHyp[:primitive_chain])
+                    if len(aMitre) = 0 { aMitre = aRes[:mitre_refs] }
                     aTickets + [
-                        :ticket_id       = f"IMM-{nTicketSeq}",
-                        :hypothesis_id   = oHyp[:id],
-                        :target          = cTarget,
-                        :mutation        = cMut,
-                        :poc_payload     = cPoc,
-                        :missing_m1_gate = suggestGate(oHyp[:primitive_chain], cTarget),
-                        :m2_tactic_patch = joinList(oHyp[:primitive_chain], "+"),
-                        :severity        = oHyp[:severity],
-                        :verified_in_twin = true
+                        :ticket_id         = f"IMM-{nTicketSeq}",
+                        :hypothesis_id     = oHyp[:id],
+                        :target            = cTarget,
+                        :mutation          = cMut,
+                        :poc_payload       = cPoc,
+                        :missing_m1_gate   = cRecGate,
+                        :recommended_gate  = cRecGate,
+                        :weakness_type     = oHyp[:weakness_type],
+                        :attack_hypothesis = oHyp[:attack_hypothesis],
+                        :poc_test_idea     = oHyp[:poc_test_idea],
+                        :primitive_chain   = oHyp[:primitive_chain],
+                        :mitre_refs        = aMitre,
+                        :m2_tactic_patch   = joinList(oHyp[:primitive_chain], "+"),
+                        :severity          = oHyp[:severity],
+                        :verified_in_twin  = true
                     ]
                     exit   # One verified PoC ticket per hypothesis
                 }

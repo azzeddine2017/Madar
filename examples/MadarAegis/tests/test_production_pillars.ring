@@ -13,7 +13,7 @@ load "madar_ai.ring"
 
 func main() {
     nPassed = 0
-    nTotal  = 18
+    nTotal  = 20
     ? "=== Test [PROD] Production Pillars ==="
 
     cTopoFile  = "tmp_test_topology.json"
@@ -262,14 +262,44 @@ func main() {
         ? "[FAIL] 17. /_aegis/status memory/discovery counters missing."
     }
 
-    # 18. Cleanup temp files
+    # 18. vaccinateFromAudit stores deduplicated PROACTIVE_VACCINE & accelerates repeat attack
+    oAppVac = new MadarAegisApp("", "tmp_test_state_vac.json", false)
+    oAppVac.seedDefaultTopology()
+    aVacTix = oAppVac.oM5.runSelfAudit(oAppVac.oM1, oAppVac.oM2, oAppVac.oM4)
+    nVac1 = oAppVac.vaccinateFromAudit(aVacTix)
+    nVac2 = oAppVac.vaccinateFromAudit(aVacTix)
+    oVacHit = oAppVac.processEvent("S_VAC_ATK", "/api/fetch", aVacTix[1][:poc_payload], 12.0, false, "fetch_url")
+    if nVac1 >= 1 and nVac2 = 0 and oVacHit[:brain] != NULL and
+       oVacHit[:brain][:source] = "EPISODIC_LEARNED_ATTACK" {
+        ? "[PASS] 18. vaccinateFromAudit deduplicated vaccines & accelerated matching attack."
+        nPassed++
+    else
+        ? "[FAIL] 18. vaccinateFromAudit failed."
+    }
+    if fexists("tmp_test_state_vac.json") { remove("tmp_test_state_vac.json") }
+
+    # 19. POST /_aegis/audit & unattacked_hypothesis ($50 Refund AI) simulation
+    cAuditJson = runProactiveAuditJSON(oAppVac)
+    aAuditObj  = json_decode(cAuditJson)
+    oUnatkSim  = runAegisSimulate(oAppVac, "unattacked_hypothesis")
+    if islist(aAuditObj) and aAuditObj[:tickets_count] >= 1 and
+       oUnatkSim[:scenario] = "unattacked_hypothesis" and
+       substr(oUnatkSim[:summary], "PROMPT_ONLY_LOGIC_BYPASS") > 0 and
+       oAppVac.oM1.getNode("Z3_Refund_API") = NULL {
+        ? "[PASS] 19. Proactive audit JSON & unattacked_hypothesis ($50 Refund AI) verified."
+        nPassed++
+    else
+        ? "[FAIL] 19. Proactive audit / unattacked_hypothesis failed."
+    }
+
+    # 20. Cleanup temp files
     remove(cTopoFile)
     remove(cStateFile)
     if not fexists(cTopoFile) and not fexists(cStateFile) {
-        ? "[PASS] 18. Temporary test artifacts cleaned up."
+        ? "[PASS] 20. Temporary test artifacts cleaned up."
         nPassed++
     else
-        ? "[FAIL] 18. Cleanup failed."
+        ? "[FAIL] 20. Cleanup failed."
     }
 
     ? f"=== PROD Result: {nPassed}/{nTotal} Passed ==="

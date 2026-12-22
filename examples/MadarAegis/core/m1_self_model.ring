@@ -98,7 +98,7 @@ class SystemSelfModel {
         }
         for cGate in aGates {
             cUp = upper(trim(cGate))
-            if cUp != "" and cUp != "NONE" and cUp != "PROMPT_ONLY" and cUp != "BASIC" {
+            if cUp != "" and cUp != "NONE" and left(cUp, 11) != "PROMPT_ONLY" and cUp != "BASIC" {
                 return false
             }
         }

@@ -195,10 +195,28 @@ class EpisodicMemory {
     }
 
     /*
+    * Function: hasExactSample
+    * Description: Returns true if an episode with the exact sample text exists.
+    */
+    func hasExactSample(cSample, bIsHardNegative = false) {
+        for oEp in aEpisodes {
+            if oEp[:is_hard_negative] = bIsHardNegative and oEp[:sample] = cSample {
+                return true
+            }
+        }
+        return false
+    }
+
+    /*
     * Function: queryLearnedAttack
     * Description: Returns best non-hard-negative learned attack match if >= nMinScore.
     */
     func queryLearnedAttack(aPrimitiveChain, cSample = "", nMinScore = 0.82) {
+        for oEp in aEpisodes {
+            if not oEp[:is_hard_negative] and len(cSample) > 0 and oEp[:sample] = cSample {
+                return [:score = 0.96, :episode = oEp]
+            }
+        }
         aHits = querySimilar(aPrimitiveChain, cSample, 3)
         for oHit in aHits {
             oEp = oHit[:episode]
@@ -484,9 +502,50 @@ class AttackPrimitives {
         return [
             :primitives     = aPrims,
             :signals        = aSignals,
+            :mitre_refs     = mapPrimitivesToMitre(aPrims),
             :normalized     = aDiff[:normalized],
             :layers_decoded = aDiff[:layers_decoded]
         ]
+    }
+
+    /*
+    * Function: mapPrimitivesToMitre
+    * Description: Maps the 8 mechanical attack families to canonical MITRE
+    *              ATT&CK and MITRE ATLAS technique IDs.
+    */
+    func mapPrimitivesToMitre(aPrimitives) {
+        aRefs = []
+        if not islist(aPrimitives) { return aRefs }
+        for cP in aPrimitives {
+            switch upper(trim(cP))
+            on "CONTROL_PLANE_CROSSING"
+                addUnique(aRefs, "AML.T0051 (LLM Prompt Injection)")
+                addUnique(aRefs, "T1190 (Exploit Public-Facing App)")
+                addUnique(aRefs, "T1059 (Command Interpreter)")
+            on "BOUNDARY_ESCAPE"
+                addUnique(aRefs, "T1083 (File & Directory Discovery)")
+                addUnique(aRefs, "T1190 (Exploit Public-Facing App)")
+                addUnique(aRefs, "T1611 (Escape to Host)")
+            on "PARSER_DIFFERENTIAL"
+                addUnique(aRefs, "T1027 (Obfuscated Files/Info)")
+                addUnique(aRefs, "T1027.018 (Invisible Unicode)")
+            on "ORACLE_PROBING"
+                addUnique(aRefs, "T1595 (Active Scanning)")
+                addUnique(aRefs, "T1046 (Network Service Discovery)")
+            on "CONFUSED_DEPUTY"
+                addUnique(aRefs, "AML.T0051.001 (Indirect Prompt Injection)")
+                addUnique(aRefs, "T1548 (Abuse Elevation Control)")
+            on "COVERT_EXFILTRATION"
+                addUnique(aRefs, "TA0010 (Exfiltration)")
+                addUnique(aRefs, "T1001 (Data Obfuscation)")
+            on "STATE_AND_MEMORY_POISONING"
+                addUnique(aRefs, "AML.T0051 (Context/RAG Poisoning)")
+                addUnique(aRefs, "TA0005 (Defense Evasion)")
+            on "ASYMMETRIC_EXHAUSTION"
+                addUnique(aRefs, "TA0040 (Impact / Resource Exhaustion)")
+            off
+        }
+        return aRefs
     }
 
     /*
