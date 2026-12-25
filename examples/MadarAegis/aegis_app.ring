@@ -101,7 +101,7 @@ class MadarAegisApp {
     * Function: processEvent
     * Description: Full M2 -> M1 -> M3 -> M4 -> M5 -> M6 autonomous pipeline.
     */
-    func processEvent(cSessionId, cEndpoint, cPayload, nLatencyMs = 12.0, bIsError = false, cTargetNode = "", aContext = []) {
+    func processEvent(cSessionId, cEndpoint, cPayload, nLatencyMs = 12.0, bIsError = false, cTargetNode = "", aContext = [], cActorHint = "") {
         nTStart = nanotime()
 
         # 1. [M2] Primitive Classification & Parser Differential Normalization
@@ -156,16 +156,18 @@ class MadarAegisApp {
         # 2. [M1] Check boundary criticality
         bCritical = isCriticalTarget(cTargetNode)
 
-        # 3. [M3] Behavioral Radar & Kill-Chain Momentum
+        # 3. [M3] Behavioral Radar & Kill-Chain Momentum (+ Cross-Identity, OOD, Crescendo)
         nTM3    = nanotime()
-        oRadRes = oM3.observeEvent(cSessionId, cEndpoint, cPayload, nLatencyMs, bIsError, aPrims, bCritical, oM1, cTargetNode)
+        oBge    = NULL
+        if oM2 != NULL and oM2.oMemory != NULL { oBge = oM2.oMemory.oBgeModel }
+        oRadRes = oM3.observeEvent(cSessionId, cEndpoint, cPayload, nLatencyMs, bIsError, aPrims, bCritical, oM1, cTargetNode, cActorHint, oBge)
         nM3Ms   = (nanotime() - nTM3) / 1000000.0
 
-        # If already trapped, persist Shadow Trap for all subsequent requests until calibrated
-        if oM5.isTrapped(cSessionId) {
+        # If already trapped (or linked actor is trapped), persist Shadow Trap until calibrated
+        if oM5.isTrapped(cSessionId) or oM3.isActorTrapped(cSessionId) {
             oShadow = oM5.respondInShadow(cSessionId, cEndpoint, cPayload)
             nTotMs  = (nanotime() - nTStart) / 1000000.0
-            recordEventAndDebug("EVENT", cSessionId, cEndpoint, oRadRes[:zone], oRadRes[:score], "DECEIVE_AND_TRAP", true, false, nM2Ms, nM3Ms, 0.0, nTotMs, "SHADOW_TRAP_PERSIST", "", "", "", "", 0.0, "")
+            recordEventAndDebug("EVENT", cSessionId, cEndpoint, oRadRes[:zone], oRadRes[:score], "DECEIVE_AND_TRAP", true, false, nM2Ms, nM3Ms, 0.0, nTotMs, "SHADOW_TRAP_PERSIST", "", "", "", "", 0.0, "", oRadRes[:actor_id], oRadRes[:actor_linked], oRadRes[:ood_drift], oRadRes[:crescendo])
             return [
                 :zone       = oRadRes[:zone],
                 :score      = oRadRes[:score],
@@ -219,9 +221,11 @@ class MadarAegisApp {
 
             if cAction = "DECEIVE_AND_TRAP" {
                 oM5.activateTrap(cSessionId)
+                oM3.markActorTrapped(cSessionId)
                 oShadow = oM5.respondInShadow(cSessionId, cEndpoint, cPayload)
             elseif cAction = "CONTAIN_AND_BRIEF" or (oRadRes[:zone] = "RED" and cAction != "ALLOW_AND_LOG")
                 oM5.activateTrap(cSessionId)
+                oM3.markActorTrapped(cSessionId)
                 oM5.revokeCapability(cSessionId, "NET_OUT")
                 oM5.revokeCapability(cSessionId, "EXEC")
                 oShadow = oM5.respondInShadow(cSessionId, cEndpoint, cPayload)
@@ -263,6 +267,7 @@ class MadarAegisApp {
                 cAction = "DECEIVE_AND_TRAP"
                 cSrc    = "EPISODIC_LEARNED_ATTACK"
                 oM5.activateTrap(cSessionId)
+                oM3.markActorTrapped(cSessionId)
                 oShadow = oM5.respondInShadow(cSessionId, cEndpoint, cPayload)
             else
                 cAction = "SILENT_WATCH"
@@ -282,7 +287,7 @@ class MadarAegisApp {
             cFbReas = oM4.aLastTrace[:fallback_reason]
             nTps    = oM4.aLastTrace[:tokens_per_sec]
         }
-        recordEventAndDebug("EVENT", cSessionId, cEndpoint, oRadRes[:zone], oRadRes[:score], cAction, (oShadow != NULL), bIsHN, nM2Ms, nM3Ms, nM4Ms, nTotMs, cSrc, cFbReas, cPrompt, cRawOut, cThink, nTps, cBrief)
+        recordEventAndDebug("EVENT", cSessionId, cEndpoint, oRadRes[:zone], oRadRes[:score], cAction, (oShadow != NULL), bIsHN, nM2Ms, nM3Ms, nM4Ms, nTotMs, cSrc, cFbReas, cPrompt, cRawOut, cThink, nTps, cBrief, oRadRes[:actor_id], oRadRes[:actor_linked], oRadRes[:ood_drift], oRadRes[:crescendo])
 
         return [
             :zone       = oRadRes[:zone],
@@ -297,7 +302,7 @@ class MadarAegisApp {
         ]
     }
 
-    func recordEventAndDebug(cKind, cSessionId, cEndpoint, cZone, nScore, cAction, bShadow, bHN, nM2Ms, nM3Ms, nM4Ms, nTotMs, cSource, cFbReason, cPrompt, cRawOut, cThink, nTps, cBrief) {
+    func recordEventAndDebug(cKind, cSessionId, cEndpoint, cZone, nScore, cAction, bShadow, bHN, nM2Ms, nM3Ms, nM4Ms, nTotMs, cSource, cFbReason, cPrompt, cRawOut, cThink, nTps, cBrief, cActorId = "", bActorLinked = false, bOodDrift = false, bCrescendo = false) {
         nTotalEventCount++
         nTotalMsSum += nTotMs
 
@@ -311,7 +316,11 @@ class MadarAegisApp {
                 :is_shadow        = bShadow,
                 :is_hard_negative = bHN,
                 :total_ms         = nTotMs,
-                :brief            = cBrief
+                :brief            = cBrief,
+                :actor_id         = cActorId,
+                :actor_linked     = bActorLinked,
+                :ood_drift        = bOodDrift,
+                :crescendo        = bCrescendo
             ]
             if len(aEventLogs) > 100 { del(aEventLogs, 1) }
         }
@@ -330,7 +339,10 @@ class MadarAegisApp {
             :tokens_per_sec  = nTps,
             :compact_prompt  = cPrompt,
             :raw_output      = cRawOut,
-            :think_text      = cThink
+            :think_text      = cThink,
+            :actor_id        = cActorId,
+            :ood_drift       = bOodDrift,
+            :crescendo       = bCrescendo
         ]
         if len(aDebugTrace) > 50 { del(aDebugTrace, 1) }
     }

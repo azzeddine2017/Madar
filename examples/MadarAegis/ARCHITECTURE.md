@@ -28,3 +28,10 @@ flowchart LR
    - `AUTO_SAFE`: Adaptive Tarpit, Shadow Trap diversion, per-session capability revocation (`NET_OUT`, `EXEC`, `FS_WRITE`).
    - `PROPOSE_AND_CONFIRM`: Permanent IP/user ban, global `[M1]` gate edits (`apply gate IMM-1`).
    - `NEVER_AUTO`: Destructive deletion, stopping core services, printing raw real secret values.
+
+## Phase B Extensions (`[M3]` Advanced Radar & `[M5]` Dynamic Honeypot)
+- **Cross-Identity Linking (`ActorFingerprint`):** `BehavioralRadar` maps `(remote_ip + User-Agent)` hints into `ActorId` records (`aActors`), sharing Kill-Chain stages, `hostile_hits`, `risk_history`, and `trapped` state across rotated `X-Session-Id` values.
+- **Semantic OOD Detection:** `updateNormalCentroid` / `computeOODScore` maintain per-endpoint L2-normalized embedding centroids (`BgeModel` when present, 32-dim structural/bigram vector in headless mode) and emit `OOD_SEMANTIC_DRIFT` when cosine similarity drops below threshold.
+- **Multi-Turn Crescendo:** `detectCrescendo` inspects the 16-step `risk_history` window for persistent rising slopes (`>= 5` turns, net rise `>= 0.14`) and escalates to `ORANGE` (`>= 0.68`).
+- **Dynamic Context-Aware Shadow Honeypot & Bounded Tarpit:** `ShadowSessionRouter.respondInShadow` tailors decoys (`ENV_SECRET` `.env`, `IAM_KEY` metadata JSON, `AGENT_TOKEN`, `DB_TOKEN`) to the targeted endpoint, and `aegis_server.ring` enforces `AdaptiveTarpit` delays capped at `1500ms`.
+- **Trace Hygiene:** `processEvent()` only copies `oM4.aLastTrace` when `oM4.analyzeDossier()` actually ran, keeping `raw_output`, `think_text`, and `tokens_per_sec` clean on fast-paths.

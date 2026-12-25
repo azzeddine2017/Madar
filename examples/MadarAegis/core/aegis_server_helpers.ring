@@ -140,10 +140,18 @@ func buildAegisStatusJSON(oApp, cUpstreamTarget = "") {
         if oEv[:is_shadow] { cShStr = "true" }
         cHnStr = "false"
         if oEv[:is_hard_negative] { cHnStr = "true" }
+        cLkStr = "false"
+        if oEv[:actor_linked] { cLkStr = "true" }
+        cOodStr = "false"
+        if oEv[:ood_drift] { cOodStr = "true" }
+        cCrStr = "false"
+        if oEv[:crescendo] { cCrStr = "true" }
         cEvJson += '{"session_id":"' + escSJson(oEv[:session_id]) + '","endpoint":"' + escSJson(oEv[:endpoint]) +
                    '","zone":"' + escSJson(oEv[:zone]) + '","score":' + oEv[:score] +
                    ',"action":"' + escSJson(oEv[:action]) + '","is_shadow":' + cShStr +
-                   ',"is_hard_negative":' + cHnStr + ',"total_ms":' + oEv[:total_ms] +
+                   ',"is_hard_negative":' + cHnStr + ',"actor_id":"' + escSJson("" + oEv[:actor_id]) +
+                   '","actor_linked":' + cLkStr + ',"ood_drift":' + cOodStr + ',"crescendo":' + cCrStr +
+                   ',"total_ms":' + oEv[:total_ms] +
                    ',"brief":"' + escSJson(oEv[:brief]) + '"}'
         nEvAdd++
     }
@@ -157,11 +165,17 @@ func buildAegisStatusJSON(oApp, cUpstreamTarget = "") {
     for i = nDbgStart to len(oApp.aDebugTrace) {
         oTr = oApp.aDebugTrace[i]
         if nDbgAdd > 0 { cDbgJson += "," }
+        cTrOod = "false"
+        if oTr[:ood_drift] { cTrOod = "true" }
+        cTrCr = "false"
+        if oTr[:crescendo] { cTrCr = "true" }
         cDbgJson += '{"kind":"' + escSJson(oTr[:kind]) + '","session_id":"' + escSJson(oTr[:session_id]) +
                     '","endpoint":"' + escSJson(oTr[:endpoint]) + '","m2_ms":' + oTr[:m2_ms] +
                     ',"m3_ms":' + oTr[:m3_ms] + ',"m4_ms":' + oTr[:m4_ms] + ',"total_ms":' + oTr[:total_ms] +
                     ',"source":"' + escSJson(oTr[:source]) + '","fallback_reason":"' + escSJson(oTr[:fallback_reason]) +
-                    '","tokens_per_sec":' + oTr[:tokens_per_sec] + ',"compact_prompt":"' + escSJson(oTr[:compact_prompt]) +
+                    '","tokens_per_sec":' + oTr[:tokens_per_sec] + ',"actor_id":"' + escSJson("" + oTr[:actor_id]) +
+                    '","ood_drift":' + cTrOod + ',"crescendo":' + cTrCr +
+                    ',"compact_prompt":"' + escSJson(oTr[:compact_prompt]) +
                     '","raw_output":"' + escSJson(oTr[:raw_output]) + '","think_text":"' + escSJson(oTr[:think_text]) + '"}'
         nDbgAdd++
     }

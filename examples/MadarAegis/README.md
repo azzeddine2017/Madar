@@ -76,6 +76,13 @@ ring2exe aegis.ring
 - [core/aegis_persistence.ring](core/aegis_persistence.ring) — Atomic JSON + `MadarVectorDB` persistence
 - [core/aegis_server_helpers.ring](core/aegis_server_helpers.ring) — Auto-secret, `/_aegis/status` JSON, & Attack Lab helpers
 
+- **Phase B Radar, Deception & Trace Hygiene:**
+  - **Cross-Identity Linking (`ActorFingerprint`):** Links rotated `X-Session-Id` headers sharing `(remote_ip + User-Agent)` into a unified `ActorId`, inheriting Kill-Chain momentum and persisting Shadow Traps across session rotation.
+  - **Semantic OOD Anomaly Detection:** Tracks per-endpoint normalized centroids via `BgeModel` (with deterministic 32-dim fallback) to flag zero-signature `OOD_SEMANTIC_DRIFT` while respecting the anti-false-positive cap.
+  - **Multi-Turn Crescendo Tracking:** 16-step sliding `risk_history` detects gradual rising escalation (`CRESCENDO_DETECTED`) across 5–10 low-risk turns and escalates to `ORANGE`.
+  - **Dynamic Context-Aware Shadow Honeypot & Bounded Tarpit:** `ShadowSessionRouter.respondInShadow` serves realistic endpoint-specific decoys (`/read` `.env`, `/fetch` IAM metadata, `/agent` tool output, DB query rows) with distinct `CANARY_*` tokens, while `aegis_server.ring` applies bounded `AdaptiveTarpit` throttling (`<= 1500ms`).
+  - **Trace Hygiene:** Fast-paths (`APPLIED_GATE`, `SHADOW_TRAP_PERSIST`, `EPISODIC_LEARNED_ATTACK`, `DETERMINISTIC`) reset `raw_output`, `think_text`, and `tokens_per_sec` (`0.0`) so `Debug & Timing` never carries stale LLM traces.
+
 ## Running Tests
 ```powershell
 cd examples\MadarAegis\tests

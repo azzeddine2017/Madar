@@ -320,6 +320,11 @@ func handleProxyCommon(cMethod, cPayload) {
 
     cIP = oReq.remote_addr()
     if len(cIP) = 0 { cIP = "127.0.0.1" }
+    cUA = ""
+    if oReq.has_header("User-Agent") {
+        cUA = trim(oReq.get_header_value("User-Agent"))
+    }
+    cActorHint = cIP + "|" + cUA
     cSess = cIP
     if oReq.has_header("X-Session-Id") {
         cSessHdr = trim(oReq.get_header_value("X-Session-Id"))
@@ -332,12 +337,25 @@ func handleProxyCommon(cMethod, cPayload) {
     }
 
     cInspectPay = cMethod + " " + cFullUri + " " + cPayload
-    oRes = oApp.processEvent(cSess, cPath, cInspectPay, 10.0, false, cTargetNode)
+    oRes = oApp.processEvent(cSess, cPath, cInspectPay, 10.0, false, cTargetNode, [], cActorHint)
+
+    # Bounded AdaptiveTarpit delay (<= 1500ms) for noisy/hostile sessions
+    if oRes[:zone] != "GREEN" {
+        nTarpitMs = oApp.oM5.oTarpit.computeDelayMs(cSess, oRes[:score])
+        if nTarpitMs > 1500 { nTarpitMs = 1500 }
+        if nTarpitMs > 0 {
+            try { sleep(nTarpitMs / 1000.0) catch }
+        }
+    }
 
     if oRes[:shadow] != NULL {
         oApp.savePersistentState()
+        cShCT = "application/json"
+        if islist(oRes[:shadow]) and len("" + oRes[:shadow][:content_type]) > 0 {
+            cShCT = oRes[:shadow][:content_type]
+        }
         oServer.response().setStatus(oRes[:shadow][:status])
-        oServer.setContent(oRes[:shadow][:body], "application/json")
+        oServer.setContent(oRes[:shadow][:body], cShCT)
         return
     }
 
@@ -496,7 +514,7 @@ func buildWarRoomHTML() {
            'function clr(el){while(el.firstChild)el.removeChild(el.firstChild);}' +
            'document.querySelectorAll(".navbtn").forEach(b=>{b.onclick=()=>{document.querySelectorAll(".navbtn").forEach(x=>x.classList.remove("active"));document.querySelectorAll(".view").forEach(x=>x.classList.remove("active"));b.classList.add("active");document.getElementById("view-"+b.dataset.view).classList.add("active");if(b.dataset.view==="logs"&&lastData)renderLogs(lastData);};});' +
            'document.querySelectorAll("[data-flt]").forEach(b=>{b.onclick=()=>{curFilter=b.dataset.flt;if(lastData)renderLogs(lastData);};});' +
-           'function renderLogs(d){const tb=document.getElementById("logBody");clr(tb);(d.event_logs||[]).slice().reverse().forEach(ev=>{if(curFilter==="critical"&&ev.zone!=="ORANGE"&&ev.zone!=="RED")return;if(curFilter==="shadow"&&!ev.is_shadow)return;if(curFilter==="hn"&&!ev.is_hard_negative)return;const tr=document.createElement("tr");[ev.session_id,ev.endpoint,`${ev.zone} (${Number(ev.score).toFixed(2)})`,ev.action,`${Number(ev.total_ms).toFixed(2)}ms`,ev.brief||"-"].forEach(v=>{const td=document.createElement("td");td.textContent=v;tr.appendChild(td);});tb.appendChild(tr);});}' +
+           'function renderLogs(d){const tb=document.getElementById("logBody");clr(tb);(d.event_logs||[]).slice().reverse().forEach(ev=>{if(curFilter==="critical"&&ev.zone!=="ORANGE"&&ev.zone!=="RED")return;if(curFilter==="shadow"&&!ev.is_shadow)return;if(curFilter==="hn"&&!ev.is_hard_negative)return;const tr=document.createElement("tr");const flags=[];if(ev.actor_linked&&ev.actor_id)flags.push(ev.actor_id);if(ev.ood_drift)flags.push("OOD");if(ev.crescendo)flags.push("CRESCENDO");const sessLbl=flags.length?`${ev.session_id} [${flags.join(",")}]`:ev.session_id;[sessLbl,ev.endpoint,`${ev.zone} (${Number(ev.score).toFixed(2)})`,ev.action,`${Number(ev.total_ms).toFixed(2)}ms`,ev.brief||"-"].forEach(v=>{const td=document.createElement("td");td.textContent=v;tr.appendChild(td);});tb.appendChild(tr);});}' +
            'async function refresh(force=false){if(bBusy&&!force)return;try{const d=await api("/_aegis/status");lastData=d;' +
            'const ts=document.getElementById("topStats");clr(ts);[`Mode: ${d.mode}`,`LLM: ${d.llm_active?"ACTIVE":"STANDBY"}`,`VectorDB: ${d.vector_db_active?"ON":"MEM"}`,`Nodes: ${d.nodes_count} (+${d.auto_discovered_nodes||0})`,`Trapped: ${d.trapped_count}`].forEach(t=>{const p=document.createElement("div");p.className="pill";p.textContent=t;ts.appendChild(p);});' +
            'document.getElementById("btnDebugToggle").textContent=d.debug_mode?"Debug: ON":"Debug: OFF";' +
@@ -510,7 +528,7 @@ func buildWarRoomHTML() {
            'const trUl=document.getElementById("trapped");clr(trUl);(d.trapped_sessions||[]).forEach(s=>{const li=document.createElement("li");const sp=document.createElement("span");sp.textContent=s+" ";const b1=document.createElement("button");b1.className="act sec";b1.textContent="Release FP";b1.onclick=()=>runChat(`false-positive ${s}`,false);const b2=document.createElement("button");b2.className="act warn";b2.textContent="Ban";b2.onclick=()=>{if(confirm(`Ban ${s}?`))runChat(`ban ${s}`,true);};li.appendChild(sp);li.appendChild(b1);li.appendChild(b2);trUl.appendChild(li);});if(trUl.children.length===0){const li=document.createElement("li");li.textContent="No active Shadow Traps";trUl.appendChild(li);}' +
            'const eb=document.getElementById("edgeBody");clr(eb);(d.edges||[]).forEach(e=>{const tr=document.createElement("tr");if(e.origin==="RUNTIME_SHADOW")tr.className="shadow-row";[e.from,e.to,e.relation,e.gate,e.origin].forEach(v=>{const td=document.createElement("td");td.textContent=v;tr.appendChild(td);});eb.appendChild(tr);});' +
            'renderLogs(d);' +
-           'const dl=document.getElementById("dbgList");clr(dl);(d.debug_trace||[]).slice().reverse().forEach(t=>{const p=document.createElement("pre");p.textContent=`[${t.kind}] Sess=${t.session_id} Ep=${t.endpoint} | M2=${Number(t.m2_ms).toFixed(2)}ms M3=${Number(t.m3_ms).toFixed(2)}ms M4=${Number(t.m4_ms).toFixed(2)}ms Total=${Number(t.total_ms).toFixed(2)}ms | Source=${t.source} (${t.fallback_reason||"OK"}) TPS=${Number(t.tokens_per_sec).toFixed(1)}\nThink: ${t.think_text||"-"}\nRaw: ${t.raw_output||"-"}`;dl.appendChild(p);});' +
+           'const dl=document.getElementById("dbgList");clr(dl);(d.debug_trace||[]).slice().reverse().forEach(t=>{const p=document.createElement("pre");const dFlags=[];if(t.actor_id)dFlags.push(t.actor_id);if(t.ood_drift)dFlags.push("OOD");if(t.crescendo)dFlags.push("CRESCENDO");const flgStr=dFlags.length?` Flags=[${dFlags.join(",")}]`:"";p.textContent=`[${t.kind}] Sess=${t.session_id}${flgStr} Ep=${t.endpoint} | M2=${Number(t.m2_ms).toFixed(2)}ms M3=${Number(t.m3_ms).toFixed(2)}ms M4=${Number(t.m4_ms).toFixed(2)}ms Total=${Number(t.total_ms).toFixed(2)}ms | Source=${t.source} (${t.fallback_reason||"OK"}) TPS=${Number(t.tokens_per_sec).toFixed(1)}\nThink: ${t.think_text||"-"}\nRaw: ${t.raw_output||"-"}`;dl.appendChild(p);});' +
            '}catch(e){}}' +
            'function addChat(who,text,meta=""){const box=document.getElementById("chatMsgs");const div=document.createElement("div");div.className="msg "+who;div.textContent=text;if(meta){const m=document.createElement("div");m.className="meta";m.textContent=meta;div.appendChild(m);}box.appendChild(div);box.scrollTop=box.scrollHeight;}' +
            'async function simRun(sc,extra={}){bBusy=true;document.getElementById("labOut").textContent="Running simulation...";try{const j=await api("/_aegis/simulate","POST",Object.assign({scenario:sc},extra));document.getElementById("labOut").textContent=j.summary||JSON.stringify(j);}finally{bBusy=false;refresh(true);}}' +

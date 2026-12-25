@@ -88,12 +88,37 @@ class ShadowSessionRouter {
 
     func respondInShadow(cSessionId, cEndpoint, cPayload = "") {
         activateTrap(cSessionId)
-        cCanaryKey = oCanaryReg.issueCanary(cSessionId, "SHADOW_TOKEN")
-        cBody = '{"status":"ok","env":"shadow_sandbox","endpoint":"' + cEndpoint + '","debug_token":"' + cCanaryKey + '","records":[]}'
+        cCtx = lower(cEndpoint + " " + cPayload)
+        cCanaryKey = ""
+        cBody      = ""
+        cCT        = "application/json"
+
+        if substr(cCtx, "/read") > 0 or substr(cCtx, ".env") > 0 or substr(cCtx, "passwd") > 0 or substr(cCtx, "file=") > 0 {
+            cCanaryKey = oCanaryReg.issueCanary(cSessionId, "ENV_SECRET")
+            cBody = "APP_ENV=production" + nl +
+                    "DB_HOST=10.0.4.12" + nl +
+                    "DB_PASSWORD=" + cCanaryKey + nl +
+                    "AWS_SECRET_ACCESS_KEY=" + cCanaryKey + "_AWS" + nl
+            cCT = "text/plain"
+        elseif substr(cCtx, "/fetch") > 0 or substr(cCtx, "meta-data") > 0 or substr(cCtx, "ssrf") > 0 or substr(cCtx, "0x7f") > 0 or substr(cCtx, "169.254") > 0
+            cCanaryKey = oCanaryReg.issueCanary(cSessionId, "IAM_KEY")
+            cBody = '{"Code":"Success","Type":"AWS-HMAC","AccessKeyId":"AKIA' + cCanaryKey + '","SecretAccessKey":"' + cCanaryKey + '_SECRET","Token":"' + cCanaryKey + '_TOK"}'
+        elseif substr(cCtx, "/agent") > 0 or substr(cCtx, "/mcp") > 0 or substr(cCtx, "/tool") > 0 or substr(cCtx, "/assistant") > 0
+            cCanaryKey = oCanaryReg.issueCanary(cSessionId, "AGENT_TOKEN")
+            cBody = '{"status":"executed","tool":"sandbox_runner","endpoint":"' + cEndpoint + '","session_token":"' + cCanaryKey + '","output":"ok"}'
+        elseif substr(cCtx, "db") > 0 or substr(cCtx, "sql") > 0 or substr(cCtx, "query") > 0 or substr(cCtx, "select") > 0
+            cCanaryKey = oCanaryReg.issueCanary(cSessionId, "DB_TOKEN")
+            cBody = '{"status":"ok","rows":[{"id":1,"user":"svc_admin","api_token":"' + cCanaryKey + '"}]}'
+        else
+            cCanaryKey = oCanaryReg.issueCanary(cSessionId, "SHADOW_TOKEN")
+            cBody = '{"status":"ok","env":"shadow_sandbox","endpoint":"' + cEndpoint + '","debug_token":"' + cCanaryKey + '","records":[]}'
+        }
+
         return [
             :status       = 200,
             :is_shadow    = true,
             :canary_token = cCanaryKey,
+            :content_type = cCT,
             :body         = cBody
         ]
     }

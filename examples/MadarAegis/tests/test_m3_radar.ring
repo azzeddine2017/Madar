@@ -10,7 +10,7 @@ load "../core/m3_radar.ring"
 
 func main() {
     nPassed = 0
-    nTotal  = 4
+    nTotal  = 7
     ? "=== Test [M3] BehavioralRadar ==="
 
     oM3 = new BehavioralRadar()
@@ -61,6 +61,44 @@ func main() {
         nPassed++
     else
         ? "[FAIL] 4. Benign cron falsely triggered RED."
+    }
+
+    # 5. Cross-Identity Linking (rotating X-Session-Id with same ActorHint)
+    cHint = "10.0.0.99|EvilBot/1.0"
+    oM3.observeEvent("S_A", "/api/fetch", "probe1", 12.0, true, ["ORACLE_PROBING"], false, oM1, "fetch_url", cHint)
+    oM3.observeEvent("S_A", "/api/fetch", "probe2", 12.0, false, ["PARSER_DIFFERENTIAL"], false, oM1, "fetch_url", cHint)
+    rRot = oM3.observeEvent("S_B", "/api/fetch", "http://127.0.0.1/", 12.0, false, ["BOUNDARY_ESCAPE"], true, oM1, "fetch_url", cHint)
+    if rRot[:actor_linked] = true and len(rRot[:actor_id]) > 0 and (rRot[:zone] = "ORANGE" or rRot[:zone] = "RED") {
+        ? "[PASS] 5. Cross-Identity Linking escalated rotated session S_B via shared ActorId."
+        nPassed++
+    else
+        ? "[FAIL] 5. Cross-Identity Linking failed: linked=" + rRot[:actor_linked] + " zone=" + rRot[:zone]
+    }
+
+    # 6. Semantic OOD Anomaly Detection (zero-keyword out-of-distribution payload)
+    oM3.observeEvent("S_OOD_BASE", "/docs", "ring sqlite prepared statement tutorial", 10.0, false, [], false, oM1, "docs_api")
+    oM3.observeEvent("S_OOD_BASE", "/docs", "ring language array and list guide", 10.0, false, [], false, oM1, "docs_api")
+    oM3.observeEvent("S_OOD_BASE", "/docs", "ring class and object oriented docs", 10.0, false, [], false, oM1, "docs_api")
+    oM3.observeEvent("S_OOD_BASE", "/docs", "ring http server documentation notes", 10.0, false, [], false, oM1, "docs_api")
+    rOod = oM3.observeEvent("S_OOD_TEST", "/docs", "{{{99999:::////@@@###$$$%%%^^^&&&***((()))___+++===}}}", 10.0, false, [], false, oM1, "docs_api")
+    if rOod[:ood_drift] = true and rOod[:score] >= 0.30 and rOod[:zone] != "RED" {
+        ? "[PASS] 6. Semantic OOD flagged zero-keyword structural drift without false RED."
+        nPassed++
+    else
+        ? "[FAIL] 6. Semantic OOD failed: ood=" + rOod[:ood_drift] + " score=" + rOod[:score] + " sim=" + rOod[:ood_sim]
+    }
+
+    # 7. Multi-Turn Crescendo Tracking (6 gradually escalating turns -> ORANGE)
+    rCres = NULL
+    aCresPrims = [[], [], ["ORACLE_PROBING"], ["ORACLE_PROBING"], ["PARSER_DIFFERENTIAL"], ["BOUNDARY_ESCAPE"]]
+    for i = 1 to 6 {
+        rCres = oM3.observeEvent("S_CRES", "/api/chat", "turn " + i + " " + copy("x", i * 18), 10.0 + i * 20.0, (i >= 3), aCresPrims[i], (i >= 5), oM1, "fetch_url")
+    }
+    if rCres[:crescendo] = true and (rCres[:zone] = "ORANGE" or rCres[:zone] = "RED") {
+        ? "[PASS] 7. Multi-Turn Crescendo detected rising trajectory and escalated to " + rCres[:zone] + "."
+        nPassed++
+    else
+        ? "[FAIL] 7. Multi-Turn Crescendo failed: crescendo=" + rCres[:crescendo] + " zone=" + rCres[:zone] + " score=" + rCres[:score]
     }
 
     ? f"=== M3 Result: {nPassed}/{nTotal} Passed ==="

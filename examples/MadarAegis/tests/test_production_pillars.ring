@@ -13,7 +13,7 @@ load "madar_ai.ring"
 
 func main() {
     nPassed = 0
-    nTotal  = 23
+    nTotal  = 25
     ? "=== Test [PROD] Production Pillars ==="
 
     cTopoFile  = "tmp_test_topology.json"
@@ -329,14 +329,48 @@ func main() {
     }
     if fexists("tmp_test_fuzz.json") { remove("tmp_test_fuzz.json") }
 
-    # 23. Cleanup temp files
+    # 23. Trace hygiene: fast-path clears stale Raw / TPS from earlier LLM calls
+    oAppTr = new MadarAegisApp("", "tmp_test_trhyg.json", false)
+    oAppTr.seedDefaultTopology()
+    oAppTr.oM4.aLastTrace = [
+        :compact_prompt  = "STALE_PROMPT",
+        :raw_output      = "STALE_RAW",
+        :think_text      = "STALE_THINK",
+        :fallback_reason = "STALE_FB",
+        :tokens_per_sec  = 99.5
+    ]
+    oAppTr.processEvent("S_CLEAN_FAST", "/docs", "normal request", 10.0, false, "docs_api")
+    oLastTr = oAppTr.aDebugTrace[len(oAppTr.aDebugTrace)]
+    if oLastTr[:raw_output] = "" and oLastTr[:think_text] = "" and oLastTr[:tokens_per_sec] = 0.0 {
+        ? "[PASS] 23. Trace hygiene cleared stale Raw / Think / TPS on fast-path hit."
+        nPassed++
+    else
+        ? "[FAIL] 23. Trace hygiene leaked stale trace: raw=" + oLastTr[:raw_output]
+    }
+    if fexists("tmp_test_trhyg.json") { remove("tmp_test_trhyg.json") }
+
+    # 24. Cross-Identity Shadow Trap persistence across rotated X-Session-Id
+    oAppAct = new MadarAegisApp("", "tmp_test_act.json", false)
+    oAppAct.seedDefaultTopology()
+    cActHint = "192.168.1.50|Rotator/2.0"
+    oAppAct.processEvent("S_ROT_A", "/api/fetch", "http://0x7f000001/latest/meta-data/", 12.0, false, "fetch_url", [], cActHint)
+    oRotB = oAppAct.processEvent("S_ROT_B", "/docs", "hello", 10.0, false, "docs_api", [], cActHint)
+    if oRotB[:shadow] != NULL and oRotB[:action] = "DECEIVE_AND_TRAP" {
+        ? "[PASS] 24. Cross-Identity Shadow Trap persisted across rotated session S_ROT_B."
+        nPassed++
+    else
+        ? "[FAIL] 24. Cross-Identity Shadow Trap failed: action=" + oRotB[:action]
+    }
+    if fexists("tmp_test_act.json") { remove("tmp_test_act.json") }
+
+    # 25. Cleanup temp files
     remove(cTopoFile)
     remove(cStateFile)
     if not fexists(cTopoFile) and not fexists(cStateFile) {
-        ? "[PASS] 23. Temporary test artifacts cleaned up."
+        ? "[PASS] 25. Temporary test artifacts cleaned up."
         nPassed++
     else
-        ? "[FAIL] 23. Cleanup failed."
+        ? "[FAIL] 25. Cleanup failed."
     }
 
     ? f"=== PROD Result: {nPassed}/{nTotal} Passed ==="

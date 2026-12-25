@@ -11,7 +11,7 @@ load "../core/m5_deception.ring"
 
 func main() {
     nPassed = 0
-    nTotal  = 5
+    nTotal  = 6
     ? "=== Test [M5] DeceptionEngine & ProactiveRedTeamer ==="
 
     oM5 = new DeceptionEngine()
@@ -79,6 +79,21 @@ func main() {
         nPassed++
     else
         ? "[FAIL] 5. Policy limit gate recommendation failed."
+    }
+
+    # 6. Dynamic Context-Aware Shadow Honeypot per endpoint type
+    oShEnv   = oM5.respondInShadow("S_DYN_1", "/api/read", "file=.env")
+    oShIam   = oM5.respondInShadow("S_DYN_2", "/api/fetch", "http://169.254.169.254/latest/meta-data/")
+    oShAgent = oM5.respondInShadow("S_DYN_3", "/api/agent", "run_tool")
+    oShDb    = oM5.respondInShadow("S_DYN_4", "/api/query", "SELECT * FROM users")
+    if oShEnv[:content_type] = "text/plain" and substr(oShEnv[:body], "CANARY_ENV_SECRET") > 0 and
+       substr(oShIam[:body], "AccessKeyId") > 0 and substr(oShIam[:body], "CANARY_IAM_KEY") > 0 and
+       substr(oShAgent[:body], "CANARY_AGENT_TOKEN") > 0 and
+       substr(oShDb[:body], "CANARY_DB_TOKEN") > 0 {
+        ? "[PASS] 6. Dynamic Shadow Honeypot returned context-appropriate decoys with distinct CANARY_* tokens."
+        nPassed++
+    else
+        ? "[FAIL] 6. Dynamic Shadow Honeypot failed."
     }
 
     ? f"=== M5 Result: {nPassed}/{nTotal} Passed ==="
