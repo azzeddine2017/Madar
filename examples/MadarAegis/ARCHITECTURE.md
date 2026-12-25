@@ -22,8 +22,8 @@ flowchart LR
 ```
 
 ## Operational Loops
-1. **Startup Proactive Self-Audit & Shadow-Twin Vaccination:** `TopologyAutoDiscover` + `AegisPersistence` initialize `[M1]`..`[M6]`, then `ProactiveRedTeamer` tests `[M4_HYPOTHESIS]` predictions in an isolated Shadow Digital Twin, attaches MITRE ATT&CK/ATLAS IDs (`mapPrimitivesToMitre`), emits `ImmunityTickets`, and vaccinates `MadarVectorDB` via `vaccinateFromAudit()`.
-2. **Live Reverse Proxy & Telemetry (`aegis_server.ring`):** Enforces applied gates (`Post_DNS_RFC1918_Egress_Gate`), runs `processEvent()` (fast-pathing `EPISODIC_LEARNED_ATTACK` matches `>= 0.82`), diverts trapped sessions to Canary-seeded Shadow Traps, and checks upstream responses via `inspectOutbound()`.
+1. **Startup Proactive Self-Audit, Evolutionary Fuzz & Shadow-Twin Vaccination:** `TopologyAutoDiscover` + `AegisPersistence` initialize `[M1]`..`[M6]`, then `ProactiveRedTeamer` tests `[M4_HYPOTHESIS]` / `ABUSE_OF_FUNCTIONALITY` predictions and multi-generation `runEvolutionaryFuzz` mutations in an isolated Shadow Digital Twin, attaches MITRE ATT&CK/ATLAS IDs, emits `ImmunityTickets`, and vaccinates `MadarVectorDB` via `vaccinateFromAudit()`.
+2. **Live Reverse Proxy & Telemetry (`aegis_server.ring`):** Enforces applied gates (`Post_DNS_RFC1918_Egress_Gate`, `Server_Side_Policy_Limit_Gate`) and Active Preemptive Gates (`aPreemptiveBlocks` on `[M4]`-predicted `next_move`), runs `processEvent()` (fast-pathing `EPISODIC_LEARNED_ATTACK` matches and Dual-Critique borderline `ORANGE` checks), diverts trapped sessions to Canary-seeded Shadow Traps, abstracts multi-step Kill-Chain stories (`storeStoryEpisode`), and checks upstream responses via `inspectOutbound()`.
 3. **3-Tier Human-in-the-Loop Governance (`[M6]`):**
    - `AUTO_SAFE`: Adaptive Tarpit, Shadow Trap diversion, per-session capability revocation (`NET_OUT`, `EXEC`, `FS_WRITE`).
    - `PROPOSE_AND_CONFIRM`: Permanent IP/user ban, global `[M1]` gate edits (`apply gate IMM-1`).

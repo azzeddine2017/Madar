@@ -259,9 +259,20 @@ func runAegisSimulate(oApp, cScenario, cCustSess = "", cCustEp = "", cCustPay = 
     ]
 }
 
-func runProactiveAuditJSON(oApp) {
+func runProactiveAuditJSON(oApp, bDeep = false) {
+    aHyps    = oApp.oM4.generateHypotheses(oApp.oM1, bDeep)
     aTickets = oApp.oM5.runSelfAudit(oApp.oM1, oApp.oM2, oApp.oM4)
     nVac     = oApp.vaccinateFromAudit(aTickets)
+    oApp.recordHypothesisTrace("HYPOTHESIS", "Z3_Refund_API", false)
+
+    cVacStatus = f"VectorDB Vaccinated (+{nVac})"
+    if nVac = 0 { cVacStatus = "Already Covered in VectorDB" }
+    oApp.recordHypothesisTrace("HYPOTHESIS", "/_aegis/audit", bDeep)
+
+    cVacStatus = f"Vaccinated (+{nVac} new)"
+    if nVac = 0 and len(aTickets) > 0 {
+        cVacStatus = "Already Covered in VectorDB"
+    }
 
     cItems = "["
     for i = 1 to len(aTickets) {
@@ -281,7 +292,12 @@ func runProactiveAuditJSON(oApp) {
     }
     cItems += "]"
 
-    return '{"status":"ok","tickets_count":' + len(aTickets) + ',"vaccinated_count":' + nVac + ',"tickets":' + cItems + '}'
+    return '{"status":"ok","deep":' + iifStr(bDeep, "true", "false") + ',"tickets_count":' + len(aTickets) + ',"vaccinated_count":' + nVac + ',"vaccine_status":"' + escSJson(cVacStatus) + '","tickets":' + cItems + '}'
+}
+
+func iifStr(bCond, cTrue, cFalse) {
+    if bCond { return cTrue }
+    return cFalse
 }
 
 func runUnattackedHypothesisSim(oApp) {
@@ -296,6 +312,10 @@ func runUnattackedHypothesisSim(oApp) {
 
     aTickets = oApp.oM5.runSelfAudit(oApp.oM1, oApp.oM2, oApp.oM4)
     nVac     = oApp.vaccinateFromAudit(aTickets)
+    oApp.recordHypothesisTrace("HYPOTHESIS", "Z3_Refund_API", false)
+
+    cVacStatus = f"VectorDB Vaccinated (+{nVac})"
+    if nVac = 0 { cVacStatus = "Already Covered in VectorDB" }
 
     oFound = NULL
     for oT in aTickets {
@@ -332,7 +352,7 @@ func runUnattackedHypothesisSim(oApp) {
         :trapped   = false,
         :canary    = "",
         :vaccinated = (nVac >= 0),
-        :summary   = f"[unattacked_hypothesis] Zero-Day Flaw Predicted! Weakness={cWeak} | Hyp={cHyp} | Gate={cGate} | MITRE=[{cMitre}] | VectorDB Vaccinated (+{nVac})"
+        :summary   = f"[unattacked_hypothesis] Zero-Day Flaw Predicted! Weakness={cWeak} | Hyp={cHyp} | Gate={cGate} | MITRE=[{cMitre}] | {cVacStatus}"
     ]
 }
 

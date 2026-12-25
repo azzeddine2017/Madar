@@ -9,7 +9,7 @@ load "../core/m2_primitives.ring"
 
 func main() {
     nPassed = 0
-    nTotal  = 7
+    nTotal  = 8
     ? "=== Test [M2] AttackPrimitives & EpisodicMemory ==="
 
     oM2 = new AttackPrimitives()
@@ -86,6 +86,18 @@ func main() {
         nPassed++
     else
         ? "[FAIL] 7. MITRE mapping or indirect prompt exfil failed."
+    }
+
+    # 8. Story Abstraction & Confidence Decay / Pruning
+    nEpBefore = oM2.oMemory.count()
+    nStoryId = oM2.oMemory.storeStoryEpisode(["RECON", "ORACLE", "EVASION", "EXFIL"], ["PARSER_DIFFERENTIAL", "COVERT_EXFILTRATION"], "STORY_CHAIN", "MULTI_STEP_EXFIL", 0.92)
+    oM2.oMemory.storeEpisode(["ORACLE_PROBING"], "WEAK_PROBE", "LOW_CONF_NOISE", false, "weak_noise_sample", 0.30, false)
+    nPruned = oM2.oMemory.pruneDecayedEpisodes(0.45, 86400)
+    if nStoryId > 0 and nPruned >= 1 and oM2.oMemory.count() = nEpBefore + 1 {
+        ? "[PASS] 8. storeStoryEpisode & pruneDecayedEpisodes preserved story & HN while pruning low-conf noise."
+        nPassed++
+    else
+        ? "[FAIL] 8. Story abstraction or decay pruning failed."
     }
 
     ? f"=== M2 Result: {nPassed}/{nTotal} Passed ==="

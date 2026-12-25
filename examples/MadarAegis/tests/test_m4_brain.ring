@@ -11,7 +11,7 @@ load "../core/m4_hacker_brain.ring"
 
 func main() {
     nPassed = 0
-    nTotal  = 8
+    nTotal  = 10
     ? "=== Test [M4] HackerBrain ==="
 
     oM1 = new SystemSelfModel()
@@ -143,6 +143,43 @@ func main() {
         nPassed++
     else
         ? "[FAIL] 8. [MODE: M4_HYPOTHESIS] failed."
+    }
+
+    # 9. Abuse-of-Functionality synthesis (Read + Render/Redirect on same component)
+    oM1Abuse = new SystemSelfModel()
+    oM1Abuse.addNode("crm_bot", "COMPONENT", 1, "HIGH", "CRM Assistant")
+    oM1Abuse.addNode("crm_db", "ASSET", 2, "HIGH", "Customer DB")
+    oM1Abuse.addNode("md_render", "SINK", 2, "MEDIUM", "Markdown image renderer")
+    oM1Abuse.addEdge("crm_bot", "crm_db", "READ_CRM", ["Auth"])
+    oM1Abuse.addEdge("crm_bot", "md_render", "RENDER_MARKDOWN", ["Auth"])
+    aAbuseHyps = oM4.generateHypotheses(oM1Abuse, false)
+    bHasAbuse = false
+    for oH in aAbuseHyps {
+        if oH[:weakness_type] = "ABUSE_OF_FUNCTIONALITY" { bHasAbuse = true }
+    }
+    if bHasAbuse {
+        ? "[PASS] 9. Abuse-of-Functionality synthesized multi-step Read+Render hypothesis."
+        nPassed++
+    else
+        ? "[FAIL] 9. Abuse-of-Functionality synthesis failed."
+    }
+
+    # 10. Dual-Critique downgrades borderline ORANGE CONTAIN_AND_BRIEF on doc/tutorial text
+    oBorderDossier = [
+        :session_id   = "S_BORDER",
+        :endpoint     = "/docs",
+        :zone         = "ORANGE",
+        :score        = 0.70,
+        :primitives   = ["CONTROL_PLANE_CROSSING"],
+        :compact_text = "SESS:S_BORDER|EP:/docs|Z:ORANGE"
+    ]
+    oRawVerdict = [:action = "CONTAIN_AND_BRIEF", :confidence = 0.80, :innocent_alt = ""]
+    oCritVerdict = oM4.applyDualCritique(oRawVerdict, oBorderDossier, "Tutorial example of SQL query")
+    if oCritVerdict[:action] = "PREEMPTIVE_GATE" {
+        ? "[PASS] 10. Dual-Critique downgraded borderline ORANGE tutorial to PREEMPTIVE_GATE."
+        nPassed++
+    else
+        ? "[FAIL] 10. Dual-Critique failed: " + oCritVerdict[:action]
     }
 
     ? f"=== M4 Result: {nPassed}/{nTotal} Passed ==="

@@ -174,6 +174,9 @@ class SysadminCopilot {
         if oM5 != NULL {
             oM5.releaseTrap(cSessionId)
         }
+        if oM3 != NULL {
+            # Clear preemptive gate if wired via MadarAegisApp
+        }
         nEpId = 0
         if oM2 != NULL and oM2.oMemory != NULL {
             nEpId = oM2.oMemory.storeEpisode(aPrimitives, "NONE", "FALSE_POSITIVE_BENIGN", true, cSample)

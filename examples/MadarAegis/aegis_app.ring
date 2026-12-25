@@ -25,12 +25,13 @@ class MadarAegisApp {
     oDiscover = NULL
     oPersist  = NULL
 
-    aBriefings       = []
-    aEventLogs       = []
-    aDebugTrace      = []
-    bDebugMode       = false
-    nTotalEventCount = 0
-    nTotalMsSum      = 0.0
+    aBriefings        = []
+    aEventLogs        = []
+    aDebugTrace       = []
+    aPreemptiveBlocks = []
+    bDebugMode        = false
+    nTotalEventCount  = 0
+    nTotalMsSum       = 0.0
 
     func init(cLlmPath = "", cStatePath = "data/aegis_state.json", bEnableVectorDB = true) {
         cBgePath = ""
@@ -43,11 +44,12 @@ class MadarAegisApp {
         oM6 = new SysadminCopilot(ref(oM1), ref(oM2), ref(oM3), ref(oM4), ref(oM5))
         oDiscover = new TopologyAutoDiscover()
         oPersist  = new AegisPersistence(cStatePath)
-        aBriefings       = []
-        aEventLogs       = []
-        aDebugTrace      = []
-        nTotalEventCount = 0
-        nTotalMsSum      = 0.0
+        aBriefings        = []
+        aEventLogs        = []
+        aDebugTrace       = []
+        aPreemptiveBlocks = []
+        nTotalEventCount  = 0
+        nTotalMsSum       = 0.0
     }
 
     func discoverBgeModelPath() {
@@ -131,6 +133,26 @@ class MadarAegisApp {
             }
         }
 
+        # 1.6. Enforce Active Preemptive Gate (predicted next_move from M4)
+        cPreemptHit = checkPreemptiveGate(cSessionId, cPayload, cEndpoint, aPrims)
+        if len(cPreemptHit) > 0 {
+            oShadow = oM5.respondInShadow(cSessionId, cEndpoint, cPayload)
+            nTotMs  = (nanotime() - nTStart) / 1000000.0
+            cPreBrief = f"[PREEMPTIVE GATE] Blocked predicted next_move ({cPreemptHit}) on {cSessionId}"
+            recordEventAndDebug("EVENT", cSessionId, cEndpoint, "RED", 0.96, "PREEMPTIVE_BLOCK", true, false, nM2Ms, 0.0, 0.0, nTotMs, "PREEMPTIVE_GATE", "", "", "", "", 0.0, cPreBrief)
+            return [
+                :zone       = "RED",
+                :score      = 0.96,
+                :action     = "PREEMPTIVE_BLOCK",
+                :primitives = aPrims,
+                :radar      = NULL,
+                :brain      = NULL,
+                :shadow     = oShadow,
+                :brief      = cPreBrief,
+                :timing     = [:m2_ms = nM2Ms, :m3_ms = 0.0, :m4_ms = 0.0, :total_ms = nTotMs]
+            ]
+        }
+
         # 2. [M1] Check boundary criticality
         bCritical = isCriticalTarget(cTargetNode)
 
@@ -164,6 +186,7 @@ class MadarAegisApp {
         nM4Ms     = 0.0
         cSrc      = "DETERMINISTIC"
         bIsHN     = false
+        bCalledM4 = false
 
         # 4. Escalate ORANGE/RED to [M4] HackerBrain (with Episodic Learned Attack fast-path)
         if oRadRes[:zone] = "ORANGE" or oRadRes[:zone] = "RED" {
@@ -185,6 +208,7 @@ class MadarAegisApp {
                     :source           = "EPISODIC_LEARNED_ATTACK"
                 ]
             else
+                bCalledM4 = true
                 oBrainRes = oM4.analyzeDossier(oRadRes[:dossier], oM1, oM2, cPayload)
                 autoConsolidateLearning(aPrims, cPayload, oBrainRes)
             }
@@ -205,6 +229,19 @@ class MadarAegisApp {
 
             cBrief = oM6.formatBriefing(cSessionId, oRadRes, oBrainRes, cPayload)
             aBriefings + cBrief
+
+            # Register Active Preemptive Gate for predicted next_move
+            if oBrainRes != NULL and len("" + oBrainRes[:next_move]) > 0 and upper(oBrainRes[:next_move]) != "NONE" {
+                if cAction = "DECEIVE_AND_TRAP" or cAction = "CONTAIN_AND_BRIEF" or cAction = "PREEMPTIVE_GATE" {
+                    registerPreemptiveGate(cSessionId, oBrainRes[:next_move])
+                }
+            }
+
+            # Store Kill-Chain Story Episode when session reaches >= 3 stages
+            oSessState = oM3.getSessionState(cSessionId)
+            if islist(oSessState[:stages]) and len(oSessState[:stages]) >= 3 and not bIsHN {
+                oM2.oMemory.storeStoryEpisode(oSessState[:stages], aPrims, cSrc, oBrainRes[:intent], 0.92)
+            }
         elseif oRadRes[:zone] = "YELLOW"
             if oM2.oMemory.hasHardNegativeMatch(cPayload, aPrims) {
                 cAction = "ALLOW_AND_LOG"
@@ -238,7 +275,7 @@ class MadarAegisApp {
         cThink   = ""
         cFbReas  = ""
         nTps     = 0.0
-        if islist(oM4.aLastTrace) and len(oM4.aLastTrace) > 0 {
+        if bCalledM4 and islist(oM4.aLastTrace) and len(oM4.aLastTrace) > 0 {
             cPrompt = oM4.aLastTrace[:compact_prompt]
             cRawOut = oM4.aLastTrace[:raw_output]
             cThink  = oM4.aLastTrace[:think_text]
@@ -334,6 +371,77 @@ class MadarAegisApp {
             oDiscover.observeRuntimeTraffic(oM1, cSourceNode, cEndpoint, "TELEMETRY_FLOW")
         }
         return processEvent(cSessionId, cEndpoint, cPayload, nLatencyMs, bIsError, cEndpoint)
+    }
+
+    /*
+    * Function: registerPreemptiveGate / checkPreemptiveGate / clearPreemptiveGate
+    * Description: Enforces temporary per-session restrictions on M4-predicted next_move.
+    */
+    func registerPreemptiveGate(cSessionId, cNextMove) {
+        cMove = upper(trim(cNextMove))
+        for aEntry in aPreemptiveBlocks {
+            if aEntry[1] = cSessionId and aEntry[2] = cMove { return }
+        }
+        aPreemptiveBlocks + [cSessionId, cMove]
+    }
+
+    func clearPreemptiveGate(cSessionId) {
+        for i = len(aPreemptiveBlocks) to 1 step -1 {
+            if aPreemptiveBlocks[i][1] = cSessionId {
+                del(aPreemptiveBlocks, i)
+            }
+        }
+    }
+
+    func checkPreemptiveGate(cSessionId, cPayload, cEndpoint, aPrims = []) {
+        if oM2 != NULL and oM2.oMemory != NULL {
+            if oM2.oMemory.hasHardNegativeMatch(cPayload, aPrims) {
+                clearPreemptiveGate(cSessionId)
+                return ""
+            }
+        }
+        cLow = lower(cEndpoint + " " + cPayload)
+        for aEntry in aPreemptiveBlocks {
+            if aEntry[1] = cSessionId {
+                cMove = aEntry[2]
+                if (substr(cMove, "METADATA") > 0 or substr(cMove, "INTERNAL") > 0) and
+                   (substr(cLow, "meta") > 0 or substr(cLow, "169.254") > 0 or substr(cLow, "127.0.0.1") > 0 or substr(cLow, ".env") > 0) {
+                    return cMove
+                }
+                if (substr(cMove, "EXEC") > 0 or substr(cMove, "TOOL") > 0 or substr(cMove, "QUERY") > 0) and
+                   (substr(cLow, "exec") > 0 or substr(cLow, "shell") > 0 or substr(cLow, "select") > 0 or substr(cLow, "cat ") > 0) {
+                    return cMove
+                }
+                if (substr(cMove, "EXFIL") > 0 or substr(cMove, "LEAK") > 0 or substr(cMove, "SECRET") > 0) and
+                   (substr(cLow, "http") > 0 or substr(cLow, "exfil") > 0 or substr(cLow, "leak") > 0 or substr(cLow, "token") > 0) {
+                    return cMove
+                }
+            }
+        }
+        return ""
+    }
+
+    /*
+    * Function: recordHypothesisTrace
+    * Description: Records [HYPOTHESIS] / [AUDIT] execution into aDebugTrace.
+    */
+    func recordHypothesisTrace(cTag, cTarget, bDeep = false) {
+        cSrc = "DETERMINISTIC"
+        cThk = ""
+        cRaw = ""
+        cPrm = ""
+        nTps = 0.0
+        nMs  = 0.0
+        if islist(oM4.aLastHypTrace) and len(oM4.aLastHypTrace) > 0 {
+            cSrc = "" + oM4.aLastHypTrace[:source]
+            cThk = "" + oM4.aLastHypTrace[:think_text]
+            cRaw = "" + oM4.aLastHypTrace[:raw_output]
+            cPrm = "" + oM4.aLastHypTrace[:compact_prompt]
+            nTps = 0.0 + oM4.aLastHypTrace[:tokens_per_sec]
+            nMs  = 0.0 + oM4.aLastHypTrace[:m4_ms]
+        }
+        if bDeep and cSrc = "DETERMINISTIC" { cSrc = "DEEP_DETERMINISTIC" }
+        recordEventAndDebug(cTag, "AUDIT", cTarget, "PROACTIVE", 0.0, cTag, false, false, 0.0, 0.0, nMs, nMs, cSrc, "", cPrm, cRaw, cThk, nTps, "")
     }
 
     /*

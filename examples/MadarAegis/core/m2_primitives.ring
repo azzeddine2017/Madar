@@ -49,7 +49,7 @@ class EpisodicMemory {
     * Function: storeEpisode
     * Description: Stores an abstracted attack tactic or Hard Negative in memory.
     */
-    func storeEpisode(aPrimitiveChain, cEvasionWrapper, cIntent, bIsHardNegative = false, cSample = "") {
+    func storeEpisode(aPrimitiveChain, cEvasionWrapper, cIntent, bIsHardNegative = false, cSample = "", nConfidence = 0.90, bIsStory = false) {
         if isstring(aPrimitiveChain) { aPrimitiveChain = [aPrimitiveChain] }
         cChainStr = joinList(aPrimitiveChain, "->")
         cSig = f"{cChainStr}|{cEvasionWrapper}|{cIntent}|{cSample}"
@@ -62,7 +62,11 @@ class EpisodicMemory {
             :intent           = cIntent,
             :is_hard_negative = bIsHardNegative,
             :sample           = cSample,
-            :tokens           = aToks
+            :tokens           = aToks,
+            :confidence       = nConfidence,
+            :hit_count        = 1,
+            :last_seen_ts     = nanotime(),
+            :is_story         = bIsStory
         ]
         aEpisodes + aEp
 
@@ -212,9 +216,12 @@ class EpisodicMemory {
     * Description: Returns best non-hard-negative learned attack match if >= nMinScore.
     */
     func queryLearnedAttack(aPrimitiveChain, cSample = "", nMinScore = 0.82) {
-        for oEp in aEpisodes {
+        for i = 1 to len(aEpisodes) {
+            oEp = aEpisodes[i]
             if not oEp[:is_hard_negative] and len(cSample) > 0 and oEp[:sample] = cSample {
-                return [:score = 0.96, :episode = oEp]
+                aEpisodes[i][:hit_count]    = oEp[:hit_count] + 1
+                aEpisodes[i][:last_seen_ts] = nanotime()
+                return [:score = 0.96, :episode = aEpisodes[i]]
             }
         }
         aHits = querySimilar(aPrimitiveChain, cSample, 3)
@@ -225,6 +232,50 @@ class EpisodicMemory {
             }
         }
         return NULL
+    }
+
+    /*
+    * Function: storeStoryEpisode
+    * Description: Abstracts a multi-step session Kill-Chain sequence into a
+    *              single tactical story episode.
+    */
+    func storeStoryEpisode(aStages, aPrimitives, cWrapper, cIntent, nConfidence = 0.90) {
+        cStageStr = joinList(aStages, "->")
+        cPrimStr  = joinList(aPrimitives, "+")
+        cStorySample = f"STORY:{cStageStr}|PRIMS:{cPrimStr}|WRAPPER:{cWrapper}"
+        if hasExactSample(cStorySample, false) { return 0 }
+        return storeEpisode(aPrimitives, cWrapper, cIntent, false, cStorySample, nConfidence, true)
+    }
+
+    /*
+    * Function: pruneDecayedEpisodes
+    * Description: Decays unconfirmed old attack episodes and prunes entries
+    *              below nMinConfidence (preserving Hard Negatives and hit_count >= 2).
+    */
+    func pruneDecayedEpisodes(nMinConfidence = 0.45, nMaxAgeSec = 86400) {
+        nNowNs    = nanotime()
+        nMaxAgeNs = nMaxAgeSec * 1000000000.0
+        nPruned   = 0
+
+        for i = len(aEpisodes) to 1 step -1 {
+            oEp = aEpisodes[i]
+            if oEp[:is_hard_negative] = true { loop }
+            if oEp[:hit_count] >= 2 { loop }
+
+            nAgeNs = nNowNs - oEp[:last_seen_ts]
+            if nAgeNs >= nMaxAgeNs and nMaxAgeNs > 0 {
+                nDecayed = oEp[:confidence] * 0.50
+                aEpisodes[i][:confidence] = nDecayed
+                if nDecayed < nMinConfidence {
+                    del(aEpisodes, i)
+                    nPruned++
+                }
+            elseif oEp[:confidence] < nMinConfidence
+                del(aEpisodes, i)
+                nPruned++
+            }
+        }
+        return nPruned
     }
 
     private

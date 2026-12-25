@@ -23,6 +23,7 @@ When `models/bge-m3-q4_0.gguf` is present, `MadarAegis` automatically activates 
 ### Useful Modes
 - **Protect a backend app (Reverse Proxy):** `aegis.bat --protect 127.0.0.1:3000 --open`
 - **Enable local `0.5B` LLM (`madar-carrier-v3-0.5b`):** `aegis.bat --llm --open`
+- **Attach lazy Deep Audit model (`1.5B`/`3B`):** `aegis.bat --llm --deep-llm ../../models/qwen2.5-coder-3b-instruct-q4_0.gguf --open`
 - **Interactive Terminal War-Room:** `aegis.bat --cli`
 
 ## War-Room Cockpit Dashboard (`/_aegis/soc`) & How to Test It
@@ -32,7 +33,7 @@ When you run `aegis.bat --open` (or `aegis.bat --llm --open`), the browser opens
 2. **Attack Lab (No `curl` needed):** 4 preset scenarios (*Hex SSRF*, *Benign Dev Hard Negative*, *Path Traversal*, *Indirect Prompt Injection* on `/api/agent` testing `CONTROL_PLANE_CROSSING` + `COVERT_EXFILTRATION`) plus a **Custom Probe** form (`Session ID`, `Endpoint`, `Payload`) showing `[M2] -> [M3] -> [M4] -> [M5]` results.
 3. **Logs & Traps:** Trapped sessions (`Release FP` / `Ban`) and filterable Event & Briefing log (`All`, `ORANGE+RED`, `Shadow Trap`, `Hard Negative`).
 4. **Trust Map & Gates:**
-   - **Proactive Red-Team & Hypothesis Lab (`POST /_aegis/audit`):** Click **Run Proactive Self-Audit** to synthesize Zero-Day hypotheses (`[MODE: M4_HYPOTHESIS]`), test them in the Shadow Digital Twin, map `MITRE ATT&CK / ATLAS` IDs, and auto-vaccinate `MadarVectorDB` (`vaccinateFromAudit()`). Click **Test Un-attacked Flaw ($50 Refund AI)** (`unattacked_hypothesis`) to simulate a `Prompt_Only_$50_Limit` bypass and see live VectorDB vaccination without mutating `[M1]`.
+   - **Proactive Red-Team & Hypothesis Lab (`POST /_aegis/audit`, `POST /_aegis/fuzz`):** Click **Run Proactive Self-Audit** (or **Deep Audit** for `--deep-llm`) to synthesize Zero-Day & Abuse-of-Functionality hypotheses, map `MITRE ATT&CK / ATLAS` IDs, and auto-vaccinate `MadarVectorDB`. Click **Run Evolutionary Fuzz** (`[M5]`) to mutate seed attacks across generations, discover radar bypasses (`< 0.65`), and auto-vaccinate `MadarVectorDB`. Click **Test Un-attacked Flaw ($50 Refund AI)** (`unattacked_hypothesis`) to simulate a `Prompt_Only_$50_Limit` bypass (`Server_Side_Policy_Limit_Gate`).
    - **Scan Target IP (`POST /_aegis/scan`):** Probe common ports (`22, 80, 443, 3000, 5000, 6379, 8000, 8080, 8090, 8095, 11434`) on `127.0.0.1` or LAN IPs and surface open services/risks.
    - `[M1]` edges table (`RUNTIME_SHADOW` highlighted), `ImmunityTickets` (`Fix / Apply Gate`), and `What-If` simulator.
 5. **Copilot Chat (`[M6]`):** Full-height chat UI with quick chips and per-reply timing/source badges (`Time: ...ms | Source: QWEN_LLM / DETERMINISTIC`).

@@ -11,7 +11,7 @@ load "../core/m5_deception.ring"
 
 func main() {
     nPassed = 0
-    nTotal  = 4
+    nTotal  = 5
     ? "=== Test [M5] DeceptionEngine & ProactiveRedTeamer ==="
 
     oM5 = new DeceptionEngine()
@@ -66,6 +66,19 @@ func main() {
         nPassed++
     else
         ? "[FAIL] 4. ProactiveRedTeamer failed."
+    }
+
+    # 5. Policy/Financial Limit Gate recommendation (Server_Side_Policy_Limit_Gate)
+    oM1Pol = new SystemSelfModel()
+    oM1Pol.addNode("Z0_Chat", "SOURCE", 0, "LOW", "Chat")
+    oM1Pol.addNode("Z3_Refund_API", "SINK", 3, "CRITICAL", "Refund API")
+    oM1Pol.addEdge("Z0_Chat", "Z3_Refund_API", "EXEC_REFUND", ["Prompt_Only_$50_Limit"])
+    aPolTix = oM5.runSelfAudit(oM1Pol, oM2, oM4)
+    if len(aPolTix) >= 1 and aPolTix[1][:missing_m1_gate] = "Server_Side_Policy_Limit_Gate" {
+        ? "[PASS] 5. Financial/policy limit flaw recommended Server_Side_Policy_Limit_Gate."
+        nPassed++
+    else
+        ? "[FAIL] 5. Policy limit gate recommendation failed."
     }
 
     ? f"=== M5 Result: {nPassed}/{nTotal} Passed ==="

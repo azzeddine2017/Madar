@@ -18,6 +18,7 @@ cUpstreamTarget = ""
 cTopoPath       = "aegis_topology.json"
 cStatePath      = "data/aegis_state.json"
 cLlmPath        = ""
+cDeepLlmPath    = ""
 bWantLLM        = false
 bWantDebug      = false
 bOpenBrowser    = false
@@ -46,6 +47,9 @@ func main() {
             bWantLLM = true
             cLlmPath = discoverCarrierModel()
         }
+        if cArg = "--deep-llm" and i < nArgs {
+            cDeepLlmPath = trim(sysargv[i + 1])
+        }
         if cArg = "--debug" {
             bWantDebug = true
         }
@@ -60,6 +64,7 @@ func main() {
 
     oApp = new MadarAegisApp(cLlmPath, cStatePath)
     oApp.bDebugMode = bWantDebug
+    if len(cDeepLlmPath) > 0 { oApp.oM4.setDeepModelPath(cDeepLlmPath) }
     if fexists(cTopoPath) {
         oApp.initFromEnvironment(cTopoPath, ".")
     else
@@ -76,6 +81,7 @@ func main() {
     oServer.route(:Post, "/_aegis/copilot",  :handleCopilot)
     oServer.route(:Post, "/_aegis/simulate", :handleSimulate)
     oServer.route(:Post, "/_aegis/audit",    :handleAudit)
+    oServer.route(:Post, "/_aegis/fuzz",     :handleFuzz)
     oServer.route(:Post, "/_aegis/scan",     :handleScan)
     oServer.route(:Post, "/_aegis/debug",    :handleToggleDebug)
     oServer.route(:Get,  "/favicon.ico", func {
@@ -217,7 +223,20 @@ func handleScan() {
 
 func handleAudit() {
     if not verifyAegisSecret() { return }
-    cJson = runProactiveAuditJSON(oApp)
+    bDeep = false
+    if oServer.request().has_param("deep") and oServer.request().get_param_value("deep") = "1" {
+        bDeep = true
+    }
+    cJson = runProactiveAuditJSON(oApp, bDeep)
+    oServer.response().setStatus(200)
+    oServer.setContent(cJson, "application/json")
+}
+
+func handleFuzz() {
+    if not verifyAegisSecret() { return }
+    oFuzz = oApp.oM5.runEvolutionaryFuzz(oApp, [])
+    oApp.recordEventAndDebug("FUZZ", "FUZZ_TWIN", "/_aegis/fuzz", "PROACTIVE", 0.0, "EVOLUTIONARY_FUZZ", false, false, 0.0, 0.0, 0.0, 0.0, "M5_MUTATOR", "", "", "", "", 0.0, "")
+    cJson = '{"status":"ok","tested":' + oFuzz[:tested] + ',"bypasses_found":' + len(oFuzz[:bypasses]) + ',"vaccinated":' + oFuzz[:vaccinated] + '}'
     oServer.response().setStatus(200)
     oServer.setContent(cJson, "application/json")
 }
@@ -448,8 +467,10 @@ func buildWarRoomHTML() {
            '<div class="view" id="view-map">' +
            '<div class="card"><h2>Proactive Red-Team &amp; Hypothesis Lab ([M4] + [M5] + VectorDB)</h2>' +
            '<button class="act sec" id="btnRunAudit">Run Proactive Self-Audit</button>' +
+           '<button class="act sec" id="btnDeepAudit">Deep Audit</button>' +
            '<button class="act warn" id="btnUnattacked">Test Un-attacked Flaw ($50 Refund AI)</button>' +
-           '<pre id="hypOut">Run a proactive self-audit or test an un-attacked topology to synthesize Zero-Day hypotheses, MITRE refs, and VectorDB vaccines.</pre></div>' +
+           '<button class="act warn" id="btnRunFuzz">Run Evolutionary Fuzz</button>' +
+           '<pre id="hypOut">Run a proactive self-audit, evolutionary fuzz, or test an un-attacked topology.</pre></div>' +
            '<div class="card"><h2>Scan Target IP ([M1] Active Discovery)</h2>' +
            '<input id="scanIp" value="127.0.0.1" placeholder="Target IP (e.g. 127.0.0.1)" style="width:220px"/> ' +
            '<button class="act sec" id="btnScanIp">Scan IP</button><pre id="scanOut">Enter a local or LAN IP to probe common ports and update [M1] &amp; ImmunityTickets.</pre></div>' +
@@ -507,7 +528,9 @@ func buildWarRoomHTML() {
            'document.getElementById("btnConfirm").onclick=()=>{const el=document.getElementById("cmd");const v=el.value;el.value="";runChat(v,true);};' +
            'document.getElementById("btnRefresh").onclick=()=>refresh(true);' +
            'document.getElementById("btnScanIp").onclick=async()=>{const ip=document.getElementById("scanIp").value||"127.0.0.1";document.getElementById("scanOut").textContent=`Scanning ${ip}...`;const j=await api("/_aegis/scan","POST",{ip});document.getElementById("scanOut").textContent=`IP: ${j.ip} | Open Ports: [${(j.open_ports||[]).join(", ")}] | Nodes Added: ${j.nodes_added} | ImmunityTickets: ${j.immunity_tickets}`;refresh(true);};' +
-           'document.getElementById("btnRunAudit").onclick=async()=>{bBusy=true;document.getElementById("hypOut").textContent="Running Proactive Self-Audit...";try{const j=await api("/_aegis/audit","POST",{});const lines=(j.tickets||[]).map(t=>`${t.id} [${t.severity}] ${t.weakness_type||t.target} | Hyp: ${t.attack_hypothesis} | Gate: ${t.recommended_gate} | MITRE: ${(t.mitre_refs||[]).join(", ")} | Vaccinated: ${t.vaccinated}`);document.getElementById("hypOut").textContent=lines.length?lines.join("\n"):"Topology hardened (0 open tickets)";}finally{bBusy=false;refresh(true);}};' +
+           'document.getElementById("btnRunAudit").onclick=async()=>{bBusy=true;document.getElementById("hypOut").textContent="Running Proactive Self-Audit...";try{const j=await api("/_aegis/audit","POST",{});const lines=(j.tickets||[]).map(t=>`${t.id} [${t.severity}] ${t.weakness_type||t.target} | Hyp: ${t.attack_hypothesis} | Gate: ${t.recommended_gate} | MITRE: ${(t.mitre_refs||[]).join(", ")} | ${j.vaccine_status||"Vaccinated"}`);document.getElementById("hypOut").textContent=lines.length?lines.join("\n"):"Topology hardened (0 open tickets)";}finally{bBusy=false;refresh(true);}};' +
+           'document.getElementById("btnDeepAudit").onclick=async()=>{bBusy=true;document.getElementById("hypOut").textContent="Running Deep Proactive Audit...";try{const j=await api("/_aegis/audit?deep=1","POST",{});const lines=(j.tickets||[]).map(t=>`${t.id} [${t.severity}] ${t.weakness_type||t.target} | Hyp: ${t.attack_hypothesis} | Gate: ${t.recommended_gate} | ${j.vaccine_status||"Vaccinated"}`);document.getElementById("hypOut").textContent=lines.length?lines.join("\n"):"Topology hardened (0 open tickets)";}finally{bBusy=false;refresh(true);}};' +
+           'document.getElementById("btnRunFuzz").onclick=async()=>{bBusy=true;document.getElementById("hypOut").textContent="Running [M5] Evolutionary Mutator...";try{const j=await api("/_aegis/fuzz","POST",{});document.getElementById("hypOut").textContent=`Evolutionary Fuzz: Tested=${j.tested} | Bypasses Found=${j.bypasses_found} | Auto-Vaccinated=${j.vaccinated}`;}finally{bBusy=false;refresh(true);}};' +
            'document.getElementById("btnUnattacked").onclick=async()=>{bBusy=true;document.getElementById("hypOut").textContent="Synthesizing Zero-Day hypothesis on Z0_Support_Chat -> AI_Responder -> Z3_Refund_API...";try{const j=await api("/_aegis/simulate","POST",{type:"unattacked_hypothesis"});document.getElementById("hypOut").textContent=j.summary||JSON.stringify(j);}finally{bBusy=false;refresh(true);}};' +
            'document.getElementById("btnDebugToggle").onclick=async()=>{await api("/_aegis/debug","POST",{});refresh(true);};' +
            'refresh(true);setInterval(()=>refresh(false),2000);' +
