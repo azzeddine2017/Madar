@@ -83,6 +83,12 @@ ring2exe aegis.ring
   - **Dynamic Context-Aware Shadow Honeypot & Bounded Tarpit:** `ShadowSessionRouter.respondInShadow` serves realistic endpoint-specific decoys (`/read` `.env`, `/fetch` IAM metadata, `/agent` tool output, DB query rows) with distinct `CANARY_*` tokens, while `aegis_server.ring` applies bounded `AdaptiveTarpit` throttling (`<= 1500ms`).
   - **Trace Hygiene:** Fast-paths (`APPLIED_GATE`, `SHADOW_TRAP_PERSIST`, `EPISODIC_LEARNED_ATTACK`, `DETERMINISTIC`) reset `raw_output`, `think_text`, and `tokens_per_sec` (`0.0`) so `Debug & Timing` never carries stale LLM traces.
 
+- **Phase C Governance, Contracts & Campaign Intelligence:**
+  - **Intent-Capability Contracts (`[M1]`):** `setIntentContract` + `checkIntentViolations` detect `CRITICAL` `INTENT_VIOLATION` edges when static or `RUNTIME_SHADOW` flows break declared allowed relations or forbidden targets.
+  - **Gate Authenticity Audit (`[M1]`/`[M5]`):** `verifyGatesAuthenticity` actively probes strong gates declared on `[M1]` edges and emits `DECORATIVE_GATE_WARNING` if a gate label is not enforced in the runtime pipeline.
+  - **Memory & Hard-Negative Manager (`[M6]`):** `GET /_aegis/memory`, `POST /_aegis/memory/promote`, `/delete`, and `/prune` (plus UI table in `Trust Map & Gates`) let admins promote, delete, or prune episodes.
+  - **Cross-Session Campaign Story Viewer (`[M6]`):** `BehavioralRadar.getCampaignStories()` aggregates rotated sessions sharing an `ActorId` into unified campaign narratives in `Logs & Traps` and Copilot Q&A (`campaigns` / `الحملات` / `ACT_*`).
+
 ## Running Tests
 ```powershell
 cd examples\MadarAegis\tests

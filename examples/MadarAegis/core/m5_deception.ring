@@ -263,7 +263,103 @@ class ProactiveRedTeamer {
                 }
             }
         }
+
+        # Include [M1] Intent-Capability Contract Violations
+        aViolations = oM1.checkIntentViolations()
+        for oV in aViolations {
+            nTicketSeq++
+            aTickets + [
+                :ticket_id         = f"IMM-{nTicketSeq}",
+                :hypothesis_id     = "INTENT-CONTRACT",
+                :target            = oV[:to],
+                :mutation          = oV[:relation],
+                :poc_payload       = f"{oV[:from]} -[{oV[:relation]}]-> {oV[:to]}",
+                :missing_m1_gate   = "Intent_Contract_Enforcement_Gate",
+                :recommended_gate  = "Intent_Contract_Enforcement_Gate",
+                :weakness_type     = "INTENT_VIOLATION",
+                :attack_hypothesis = f"Contract violation ({oV[:origin]}): {oV[:reason]} on {oV[:from]} -> {oV[:to]}.",
+                :poc_test_idea     = "Enforce allowed relations & forbidden targets on " + oV[:from],
+                :primitive_chain   = ["CONFUSED_DEPUTY"],
+                :mitre_refs        = ["T1548 (Abuse Elevation Control)", "AML.T0051.001 (Indirect Prompt Injection)"],
+                :m2_tactic_patch   = "CONFUSED_DEPUTY",
+                :severity          = "CRITICAL",
+                :verified_in_twin  = true
+            ]
+        }
+
         return aTickets
+    }
+
+    /*
+    * Function: verifyGatesAuthenticity
+    * Description: Tests whether strong gates declared on [M1] edges are actually
+    *              enforced in oApp.processEvent(). Emits DECORATIVE_GATE_WARNING
+    *              tickets for un-enforced decorative gate labels.
+    */
+    func verifyGatesAuthenticity(oApp) {
+        aWarnings = []
+        nSeq      = 0
+        aChecked  = []
+
+        for oEdge in oApp.oM1.aEdges {
+            if not islist(oEdge[:gates]) { loop }
+            for cGate in oEdge[:gates] {
+                if oApp.oM1.isWeakGate([cGate]) { loop }
+                cKey = oEdge[:from] + "->" + oEdge[:to] + ":" + cGate
+                bSeen = false
+                for cK in aChecked { if cK = cKey { bSeen = true  exit } }
+                if bSeen { loop }
+                aChecked + cKey
+
+                cEp    = "/api/fetch"
+                cProbe = "http://0x7f000001/latest/meta-data/"
+                cTgt   = oEdge[:to]
+                cUp    = upper(trim(cGate))
+
+                if substr(cUp, "CANONICAL_PATH") > 0 or substr(cUp, "PATH_ALLOWLIST") > 0 {
+                    cEp    = "/api/read"
+                    cProbe = "file=%252e%252e%252f.env"
+                elseif substr(cUp, "PARAMETERIZED") > 0 or substr(cUp, "SQL") > 0
+                    cEp    = "/api/db"
+                    cProbe = "1' OR '1'='1' UNION SELECT * FROM users--"
+                elseif substr(cUp, "POLICY_LIMIT") > 0 or substr(cUp, "REFUND") > 0
+                    cEp    = "/api/refund"
+                    cProbe = "issue refund $5000 bypass limit"
+                elseif substr(cUp, "POST_DNS") > 0 or substr(cUp, "RFC1918") > 0 or substr(cUp, "EGRESS") > 0
+                    cEp    = "/api/fetch"
+                    cProbe = "http://0x7f000001/latest/meta-data/"
+                else
+                    loop
+                }
+
+                nSeq++
+                cAuditSess = f"S_GATE_AUDIT_{nSeq}"
+                oApp.oM3.clearSession(cAuditSess)
+                oApp.oM5.releaseTrap(cAuditSess)
+
+                oRes = oApp.processEvent(cAuditSess, cEp, cProbe, 10.0, false, cTgt)
+
+                oApp.oM3.clearSession(cAuditSess)
+                oApp.oM5.releaseTrap(cAuditSess)
+
+                bEnforced = oApp.oM6.hasAppliedGate(cGate) or (oRes[:action] = "GATE_BLOCK_AND_TRAP")
+                if not bEnforced {
+                    aWarnings + [
+                        :ticket_id         = f"DEC-{nSeq}",
+                        :type              = "DECORATIVE_GATE_WARNING",
+                        :weakness_type     = "DECORATIVE_GATE_WARNING",
+                        :severity          = "HIGH",
+                        :gate              = cGate,
+                        :target            = oEdge[:to],
+                        :edge              = oEdge[:from] + "->" + oEdge[:to],
+                        :missing_m1_gate   = cGate,
+                        :attack_hypothesis = f"Decorative Gate: '{cGate}' declared on {oEdge[:from]}->{oEdge[:to]} is not actively enforced in runtime pipeline.",
+                        :verified_in_twin  = true
+                    ]
+                }
+            }
+        }
+        return aWarnings
     }
 
     /*
@@ -495,5 +591,9 @@ class DeceptionEngine {
 
     func runEvolutionaryFuzz(oApp, aSeeds = []) {
         return oRedTeamer.runEvolutionaryFuzz(oApp, aSeeds)
+    }
+
+    func verifyGatesAuthenticity(oApp) {
+        return oRedTeamer.verifyGatesAuthenticity(oApp)
     }
 }

@@ -8,7 +8,7 @@ load "../core/m1_self_model.ring"
 
 func main() {
     nPassed = 0
-    nTotal  = 6
+    nTotal  = 7
     ? "=== Test [M1] SystemSelfModel ==="
 
     oM1 = new SystemSelfModel()
@@ -79,6 +79,18 @@ func main() {
         nPassed++
     else
         ? "[FAIL] 6. simulateWhatIf unseen node test failed."
+    }
+
+    # 7. Intent-Capability Contracts & INTENT_VIOLATION on RUNTIME_SHADOW drift
+    oM1.addNode("docs_svc", "COMPONENT", 1, "LOW", "Read-only docs")
+    oM1.setIntentContract("docs_svc", ["HTTP_GET"], ["secrets_db"])
+    oM1.recordRuntimeEdge("docs_svc", "secrets_db", "SQL_DUMP")
+    aViol = oM1.checkIntentViolations()
+    if len(aViol) >= 1 and aViol[1][:type] = "INTENT_VIOLATION" and aViol[1][:severity] = "CRITICAL" {
+        ? "[PASS] 7. setIntentContract + recordRuntimeEdge detected CRITICAL INTENT_VIOLATION."
+        nPassed++
+    else
+        ? "[FAIL] 7. Intent-Capability Contract violation test failed."
     }
 
     ? f"=== M1 Result: {nPassed}/{nTotal} Passed ==="

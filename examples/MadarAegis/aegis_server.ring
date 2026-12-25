@@ -84,6 +84,10 @@ func main() {
     oServer.route(:Post, "/_aegis/fuzz",     :handleFuzz)
     oServer.route(:Post, "/_aegis/scan",     :handleScan)
     oServer.route(:Post, "/_aegis/debug",    :handleToggleDebug)
+    oServer.route(:Get,  "/_aegis/memory",         :handleMemoryList)
+    oServer.route(:Post, "/_aegis/memory/delete",  :handleMemoryDelete)
+    oServer.route(:Post, "/_aegis/memory/promote", :handleMemoryPromote)
+    oServer.route(:Post, "/_aegis/memory/prune",   :handleMemoryPrune)
     oServer.route(:Get,  "/favicon.ico", func {
         oServer.response().setStatus(204)
         oServer.setContent("", "text/plain")
@@ -239,6 +243,48 @@ func handleFuzz() {
     cJson = '{"status":"ok","tested":' + oFuzz[:tested] + ',"bypasses_found":' + len(oFuzz[:bypasses]) + ',"vaccinated":' + oFuzz[:vaccinated] + '}'
     oServer.response().setStatus(200)
     oServer.setContent(cJson, "application/json")
+}
+
+func handleMemoryList() {
+    if not verifyAegisSecret() { return }
+    oServer.response().setStatus(200)
+    oServer.setContent(buildMemoryListJSON(oApp), "application/json")
+}
+
+func handleMemoryDelete() {
+    if not verifyAegisSecret() { return }
+    cBody = trim(oServer.request().body())
+    aReq = []
+    try { aReq = json_decode(cBody) catch }
+    nId = floor(getJsonNum(aReq, "id", 0))
+    bOk = oApp.oM2.oMemory.deleteEpisode(nId)
+    if bOk { oApp.savePersistentState() }
+    cOkStr = "false"
+    if bOk { cOkStr = "true" }
+    oServer.response().setStatus(200)
+    oServer.setContent('{"status":"ok","deleted":' + cOkStr + ',"id":' + nId + '}', "application/json")
+}
+
+func handleMemoryPromote() {
+    if not verifyAegisSecret() { return }
+    cBody = trim(oServer.request().body())
+    aReq = []
+    try { aReq = json_decode(cBody) catch }
+    nId = floor(getJsonNum(aReq, "id", 0))
+    bOk = oApp.oM2.oMemory.promoteToHardNegative(nId)
+    if bOk { oApp.savePersistentState() }
+    cOkStr = "false"
+    if bOk { cOkStr = "true" }
+    oServer.response().setStatus(200)
+    oServer.setContent('{"status":"ok","promoted":' + cOkStr + ',"id":' + nId + '}', "application/json")
+}
+
+func handleMemoryPrune() {
+    if not verifyAegisSecret() { return }
+    nPruned = oApp.oM2.oMemory.pruneDecayedEpisodes()
+    if nPruned > 0 { oApp.savePersistentState() }
+    oServer.response().setStatus(200)
+    oServer.setContent('{"status":"ok","pruned":' + nPruned + '}', "application/json")
 }
 
 func handleSimulate() {
@@ -474,6 +520,7 @@ func buildWarRoomHTML() {
            '<pre id="labOut">Select a preset or send a custom probe to inspect [M2] -> [M3] -> [M4] -> [M5].</pre></div>' +
            '</div>' +
            '<div class="view" id="view-logs">' +
+           '<div class="card"><h2>Cross-Session Campaign Stories ([M3] Actor Linking)</h2><ul id="campaigns"></ul></div>' +
            '<div class="card"><h2>Trapped Sessions (Shadow Trap)</h2><ul id="trapped"></ul></div>' +
            '<div class="card"><h2>Event &amp; Briefing Log</h2>' +
            '<div style="margin-bottom:10px;"><button class="act chip" data-flt="all">All</button>' +
@@ -492,7 +539,10 @@ func buildWarRoomHTML() {
            '<div class="card"><h2>Scan Target IP ([M1] Active Discovery)</h2>' +
            '<input id="scanIp" value="127.0.0.1" placeholder="Target IP (e.g. 127.0.0.1)" style="width:220px"/> ' +
            '<button class="act sec" id="btnScanIp">Scan IP</button><pre id="scanOut">Enter a local or LAN IP to probe common ports and update [M1] &amp; ImmunityTickets.</pre></div>' +
-           '<div class="card"><h2>ImmunityTickets ([M5] Self-Audit)</h2><ul id="tickets"></ul></div>' +
+           '<div class="card"><h2>ImmunityTickets ([M5] Self-Audit &amp; Gate Authenticity)</h2><ul id="tickets"></ul></div>' +
+           '<div class="card"><h2>Memory &amp; Hard Negatives ([M2] / [M6])</h2>' +
+           '<div style="margin-bottom:8px;"><button class="act sec" id="btnLoadMem">Refresh Memory</button><button class="act warn" id="btnPruneMem">Prune Decayed</button></div>' +
+           '<table><thead><tr><th>ID</th><th>Kind</th><th>Intent</th><th>Conf</th><th>Hits</th><th>Actions</th></tr></thead><tbody id="memBody"></tbody></table></div>' +
            '<div class="card"><h2>What-If Simulator ([M1])</h2>From: <select id="wfFrom"></select> To: <select id="wfTo"></select> <button class="act sec" id="btnWhatIf">Simulate Link</button><pre id="wfOut">Ready.</pre></div>' +
            '<div class="card"><h2>[M1] Trust-Boundary Edges</h2><table><thead><tr><th>From</th><th>To</th><th>Relation</th><th>Gate</th><th>Origin</th></tr></thead><tbody id="edgeBody"></tbody></table></div>' +
            '</div>' +
@@ -524,7 +574,8 @@ func buildWarRoomHTML() {
            'const r5=document.getElementById("recent5");clr(r5);(d.briefings||[]).slice(-5).reverse().forEach(b=>{const li=document.createElement("li");const c=document.createElement("code");c.textContent=b;li.appendChild(c);r5.appendChild(li);});' +
            'if(r5.children.length===0){const li=document.createElement("li");li.textContent="No critical incidents yet.";r5.appendChild(li);}' +
            'const wfF=document.getElementById("wfFrom"),wfT=document.getElementById("wfTo");if(wfF.options.length===0&&d.nodes){d.nodes.forEach(n=>{const o1=document.createElement("option");o1.value=n.id;o1.textContent=n.id;wfF.appendChild(o1);const o2=document.createElement("option");o2.value=n.id;o2.textContent=n.id;wfT.appendChild(o2);});}' +
-           'const tUl=document.getElementById("tickets");clr(tUl);(d.tickets||[]).forEach(t=>{const li=document.createElement("li");const sp=document.createElement("span");sp.textContent=`${t.id} [${t.severity}] ${t.target} -> ${t.missing_gate} `;const btn=document.createElement("button");btn.className="act";btn.textContent="Fix / Apply Gate";btn.onclick=()=>{if(confirm(`Apply ${t.missing_gate}?`))runChat(`apply gate ${t.id}`,true);};li.appendChild(sp);li.appendChild(btn);tUl.appendChild(li);});if(tUl.children.length===0){const li=document.createElement("li");li.textContent="Topology hardened";tUl.appendChild(li);}' +
+           'const tUl=document.getElementById("tickets");clr(tUl);(d.tickets||[]).forEach(t=>{const li=document.createElement("li");const sp=document.createElement("span");sp.textContent=`${t.id} [${t.severity}] ${t.target} -> ${t.missing_gate} `;const btn=document.createElement("button");btn.className="act";btn.textContent="Fix / Apply Gate";btn.onclick=()=>{if(confirm(`Apply ${t.missing_gate}?`))runChat(`apply gate ${t.id}`,true);};li.appendChild(sp);li.appendChild(btn);tUl.appendChild(li);});(d.gate_warnings||[]).forEach(w=>{const li=document.createElement("li");li.textContent=`${w.id} [${w.severity}] DECORATIVE_GATE_WARNING: ${w.gate} on ${w.edge}`;tUl.appendChild(li);});if(tUl.children.length===0){const li=document.createElement("li");li.textContent="Topology hardened";tUl.appendChild(li);}' +
+           'const cpUl=document.getElementById("campaigns");clr(cpUl);(d.campaigns||[]).forEach(c=>{const li=document.createElement("li");li.textContent=c.story_text;cpUl.appendChild(li);});if(cpUl.children.length===0){const li=document.createElement("li");li.textContent="No multi-session actor campaigns yet.";cpUl.appendChild(li);}' +
            'const trUl=document.getElementById("trapped");clr(trUl);(d.trapped_sessions||[]).forEach(s=>{const li=document.createElement("li");const sp=document.createElement("span");sp.textContent=s+" ";const b1=document.createElement("button");b1.className="act sec";b1.textContent="Release FP";b1.onclick=()=>runChat(`false-positive ${s}`,false);const b2=document.createElement("button");b2.className="act warn";b2.textContent="Ban";b2.onclick=()=>{if(confirm(`Ban ${s}?`))runChat(`ban ${s}`,true);};li.appendChild(sp);li.appendChild(b1);li.appendChild(b2);trUl.appendChild(li);});if(trUl.children.length===0){const li=document.createElement("li");li.textContent="No active Shadow Traps";trUl.appendChild(li);}' +
            'const eb=document.getElementById("edgeBody");clr(eb);(d.edges||[]).forEach(e=>{const tr=document.createElement("tr");if(e.origin==="RUNTIME_SHADOW")tr.className="shadow-row";[e.from,e.to,e.relation,e.gate,e.origin].forEach(v=>{const td=document.createElement("td");td.textContent=v;tr.appendChild(td);});eb.appendChild(tr);});' +
            'renderLogs(d);' +
@@ -550,8 +601,11 @@ func buildWarRoomHTML() {
            'document.getElementById("btnDeepAudit").onclick=async()=>{bBusy=true;document.getElementById("hypOut").textContent="Running Deep Proactive Audit...";try{const j=await api("/_aegis/audit?deep=1","POST",{});const lines=(j.tickets||[]).map(t=>`${t.id} [${t.severity}] ${t.weakness_type||t.target} | Hyp: ${t.attack_hypothesis} | Gate: ${t.recommended_gate} | ${j.vaccine_status||"Vaccinated"}`);document.getElementById("hypOut").textContent=lines.length?lines.join("\n"):"Topology hardened (0 open tickets)";}finally{bBusy=false;refresh(true);}};' +
            'document.getElementById("btnRunFuzz").onclick=async()=>{bBusy=true;document.getElementById("hypOut").textContent="Running [M5] Evolutionary Mutator...";try{const j=await api("/_aegis/fuzz","POST",{});document.getElementById("hypOut").textContent=`Evolutionary Fuzz: Tested=${j.tested} | Bypasses Found=${j.bypasses_found} | Auto-Vaccinated=${j.vaccinated}`;}finally{bBusy=false;refresh(true);}};' +
            'document.getElementById("btnUnattacked").onclick=async()=>{bBusy=true;document.getElementById("hypOut").textContent="Synthesizing Zero-Day hypothesis on Z0_Support_Chat -> AI_Responder -> Z3_Refund_API...";try{const j=await api("/_aegis/simulate","POST",{type:"unattacked_hypothesis"});document.getElementById("hypOut").textContent=j.summary||JSON.stringify(j);}finally{bBusy=false;refresh(true);}};' +
+           'async function loadMemory(){const j=await api("/_aegis/memory");const mb=document.getElementById("memBody");clr(mb);(j.episodes||[]).forEach(ep=>{const tr=document.createElement("tr");[ep.id,ep.kind,ep.intent,Number(ep.confidence).toFixed(2),ep.hit_count].forEach(v=>{const td=document.createElement("td");td.textContent=v;tr.appendChild(td);});const tdAct=document.createElement("td");if(!ep.is_hard_negative){const bp=document.createElement("button");bp.className="act sec";bp.textContent="Promote HN";bp.onclick=async()=>{await api("/_aegis/memory/promote","POST",{id:ep.id});loadMemory();refresh(true);};tdAct.appendChild(bp);}const bd=document.createElement("button");bd.className="act warn";bd.textContent="Delete";bd.onclick=async()=>{await api("/_aegis/memory/delete","POST",{id:ep.id});loadMemory();refresh(true);};tdAct.appendChild(bd);tr.appendChild(tdAct);mb.appendChild(tr);});}' +
+           'document.getElementById("btnLoadMem").onclick=()=>loadMemory();' +
+           'document.getElementById("btnPruneMem").onclick=async()=>{await api("/_aegis/memory/prune","POST",{});loadMemory();refresh(true);};' +
            'document.getElementById("btnDebugToggle").onclick=async()=>{await api("/_aegis/debug","POST",{});refresh(true);};' +
-           'refresh(true);setInterval(()=>refresh(false),2000);' +
+           'refresh(true);loadMemory();setInterval(()=>refresh(false),2000);' +
            '</script></body></html>'
 }
 

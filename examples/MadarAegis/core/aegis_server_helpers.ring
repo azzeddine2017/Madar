@@ -181,6 +181,43 @@ func buildAegisStatusJSON(oApp, cUpstreamTarget = "") {
     }
     cDbgJson += "]"
 
+    # Intent Violations & Gate Authenticity Warnings
+    aViolations = oApp.oM1.checkIntentViolations()
+    cViolJson = "["
+    for i = 1 to len(aViolations) {
+        oV = aViolations[i]
+        if i > 1 { cViolJson += "," }
+        cViolJson += '{"type":"' + escSJson(oV[:type]) + '","severity":"' + escSJson(oV[:severity]) +
+                     '","from":"' + escSJson(oV[:from]) + '","to":"' + escSJson(oV[:to]) +
+                     '","relation":"' + escSJson(oV[:relation]) + '","reason":"' + escSJson(oV[:reason]) + '"}'
+    }
+    cViolJson += "]"
+
+    aGateWarns = oApp.oM5.verifyGatesAuthenticity(oApp)
+    cWarnJson = "["
+    for i = 1 to len(aGateWarns) {
+        oW = aGateWarns[i]
+        if i > 1 { cWarnJson += "," }
+        cWarnJson += '{"id":"' + escSJson(oW[:ticket_id]) + '","type":"' + escSJson(oW[:type]) +
+                     '","severity":"' + escSJson(oW[:severity]) + '","gate":"' + escSJson(oW[:gate]) +
+                     '","edge":"' + escSJson(oW[:edge]) + '","hypothesis":"' + escSJson(oW[:attack_hypothesis]) + '"}'
+    }
+    cWarnJson += "]"
+
+    # Cross-Session Campaign Stories
+    aCampaigns = oApp.oM3.getCampaignStories()
+    cCampJson = "["
+    for i = 1 to len(aCampaigns) {
+        oCp = aCampaigns[i]
+        if i > 1 { cCampJson += "," }
+        cTrapB = "false"
+        if oCp[:trapped] { cTrapB = "true" }
+        cCampJson += '{"actor_id":"' + escSJson(oCp[:actor_id]) + '","trapped":' + cTrapB +
+                     ',"ood_count":' + oCp[:ood_count] + ',"crescendo_count":' + oCp[:crescendo_count] +
+                     ',"story_text":"' + escSJson(oCp[:story_text]) + '"}'
+    }
+    cCampJson += "]"
+
     cLlmBool = "false"
     if oApp.oM4.bHasLLM { cLlmBool = "true" }
     cVecBool = "false"
@@ -214,7 +251,37 @@ func buildAegisStatusJSON(oApp, cUpstreamTarget = "") {
            ',"briefings":' + cBriefJson +
            ',"applied_gates":' + cGatesJson +
            ',"event_logs":' + cEvJson +
-           ',"debug_trace":' + cDbgJson + '}'
+           ',"debug_trace":' + cDbgJson +
+           ',"intent_violations":' + cViolJson +
+           ',"gate_warnings":' + cWarnJson +
+           ',"campaigns":' + cCampJson + '}'
+}
+
+/*
+* Function: buildMemoryListJSON
+* Description: Builds structured JSON for GET /_aegis/memory.
+*/
+func buildMemoryListJSON(oApp) {
+    aEps = oApp.oM2.oMemory.listEpisodes()
+    cJson = '{"status":"ok","episodes":['
+    for i = 1 to len(aEps) {
+        oEp = aEps[i]
+        if i > 1 { cJson += "," }
+        cHnB = "false"
+        if oEp[:is_hard_negative] { cHnB = "true" }
+        cStB = "false"
+        if oEp[:is_story] { cStB = "true" }
+        cJson += '{"id":' + oEp[:id] +
+                 ',"kind":"' + escSJson(oEp[:kind]) +
+                 '","intent":"' + escSJson(oEp[:intent]) +
+                 '","confidence":' + oEp[:confidence] +
+                 ',"hit_count":' + oEp[:hit_count] +
+                 ',"is_hard_negative":' + cHnB +
+                 ',"is_story":' + cStB +
+                 ',"sample":"' + escSJson(left("" + oEp[:sample], 90)) + '"}'
+    }
+    cJson += ']}'
+    return cJson
 }
 
 /*

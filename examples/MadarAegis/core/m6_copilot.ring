@@ -309,6 +309,21 @@ class SysadminCopilot {
             return markFalsePositive(cSessId)
         }
 
+        # 9. Cross-Session Campaign Stories
+        if substr(cLow, "campaigns") > 0 or substr(cLow, "الحملات") > 0 {
+            if oM3 != NULL {
+                aStories = oM3.getCampaignStories()
+                if len(aStories) = 0 {
+                    return [:allowed = true, :intent = "CAMPAIGNS", :campaigns = [], :message = "No multi-session actor campaigns recorded yet."]
+                }
+                cMsg = f"Cross-Session Campaigns ({len(aStories)}):"
+                for oSt in aStories {
+                    cMsg += nl + "- " + oSt[:story_text]
+                }
+                return [:allowed = true, :intent = "CAMPAIGNS", :campaigns = aStories, :message = cMsg]
+            }
+        }
+
         # 9. Free-Form Q&A for mentioned S_* sessions or M1 nodes
         if cLow != "help" and cLow != "?" {
             oFreeRes = handleFreeFormQuery(cCommand)
@@ -403,8 +418,9 @@ class SysadminCopilot {
         aFacts = []
         cFoundSess = ""
         cFoundNode = ""
+        cFoundAct  = ""
 
-        # Extract mentioned S_* session or M1 node ID
+        # Extract mentioned S_* session, ACT_* actor, or M1 node ID
         aTokens = split(trim(cCommand), " ")
         for cTok in aTokens {
             cClean = stripPunct(cTok)
@@ -412,9 +428,21 @@ class SysadminCopilot {
             if left(upper(cClean), 2) = "S_" and len(cFoundSess) = 0 {
                 cFoundSess = cClean
             }
+            if left(upper(cClean), 4) = "ACT_" and len(cFoundAct) = 0 {
+                cFoundAct = upper(cClean)
+            }
             if oM1 != NULL and len(cFoundNode) = 0 {
                 if oM1.getNode(cClean) != NULL {
                     cFoundNode = cClean
+                }
+            }
+        }
+
+        if len(cFoundAct) > 0 and oM3 != NULL {
+            for oSt in oM3.getCampaignStories() {
+                if upper(oSt[:actor_id]) = cFoundAct {
+                    aFacts + oSt[:story_text]
+                    exit
                 }
             }
         }

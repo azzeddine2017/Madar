@@ -9,12 +9,14 @@ load "stdlibcore.ring"
 
 class SystemSelfModel {
 
-    aNodes = []   # List of [:id, cId, :type, cType, :zone, nZone, :sensitivity, cSens, :intent, cIntent]
-    aEdges = []   # List of [:from, cFrom, :to, cTo, :relation, cRel, :gates, aGates, :origin, cOrigin]
+    aNodes     = []   # List of [:id, cId, :type, cType, :zone, nZone, :sensitivity, cSens, :intent, cIntent]
+    aEdges     = []   # List of [:from, cFrom, :to, cTo, :relation, cRel, :gates, aGates, :origin, cOrigin]
+    aContracts = []   # List of [cNodeId, [:allowed_relations, :forbidden_targets]]
 
     func init() {
-        aNodes = []
-        aEdges = []
+        aNodes     = []
+        aEdges     = []
+        aContracts = []
     }
 
     /*
@@ -86,6 +88,81 @@ class SystemSelfModel {
         }
         addEdge(cFrom, cTo, cRelation, [], "RUNTIME_SHADOW")
         return true
+    }
+
+    /*
+    * Function: setIntentContract
+    * Description: Declares allowed relations and forbidden targets for a node.
+    */
+    func setIntentContract(cNodeId, aAllowedRelations = [], aForbiddenTargets = []) {
+        aAllowUp = []
+        for cR in aAllowedRelations { aAllowUp + upper(trim(cR)) }
+        oCon = [
+            :allowed_relations = aAllowUp,
+            :forbidden_targets = aForbiddenTargets
+        ]
+        for i = 1 to len(aContracts) {
+            if aContracts[i][1] = cNodeId {
+                aContracts[i][2] = oCon
+                return true
+            }
+        }
+        aContracts + [cNodeId, oCon]
+        return true
+    }
+
+    /*
+    * Function: checkIntentViolations
+    * Description: Audits all static & RUNTIME_SHADOW edges against declared
+    *              node Intent-Capability Contracts.
+    */
+    func checkIntentViolations() {
+        aViolations = []
+        for oEdge in aEdges {
+            cFrom = oEdge[:from]
+            oCon  = NULL
+            for aEntry in aContracts {
+                if aEntry[1] = cFrom {
+                    oCon = aEntry[2]
+                    exit
+                }
+            }
+            if oCon = NULL { loop }
+
+            cRelUp = upper(trim(oEdge[:relation]))
+            bRelViol = false
+            if len(oCon[:allowed_relations]) > 0 {
+                bFound = false
+                for cAllow in oCon[:allowed_relations] {
+                    if cAllow = cRelUp { bFound = true  exit }
+                }
+                if not bFound { bRelViol = true }
+            }
+
+            bTargetViol = false
+            for cForb in oCon[:forbidden_targets] {
+                if cForb = oEdge[:to] { bTargetViol = true  exit }
+            }
+
+            if bRelViol or bTargetViol {
+                cReason = ""
+                if bRelViol { cReason += "Disallowed relation '" + oEdge[:relation] + "'" }
+                if bTargetViol {
+                    if len(cReason) > 0 { cReason += " & " }
+                    cReason += "Forbidden target '" + oEdge[:to] + "'"
+                }
+                aViolations + [
+                    :type     = "INTENT_VIOLATION",
+                    :severity = "CRITICAL",
+                    :from     = cFrom,
+                    :to       = oEdge[:to],
+                    :relation = oEdge[:relation],
+                    :origin   = oEdge[:origin],
+                    :reason   = cReason
+                ]
+            }
+        }
+        return aViolations
     }
 
     /*

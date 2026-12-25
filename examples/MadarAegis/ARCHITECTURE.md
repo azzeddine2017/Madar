@@ -35,3 +35,8 @@ flowchart LR
 - **Multi-Turn Crescendo:** `detectCrescendo` inspects the 16-step `risk_history` window for persistent rising slopes (`>= 5` turns, net rise `>= 0.14`) and escalates to `ORANGE` (`>= 0.68`).
 - **Dynamic Context-Aware Shadow Honeypot & Bounded Tarpit:** `ShadowSessionRouter.respondInShadow` tailors decoys (`ENV_SECRET` `.env`, `IAM_KEY` metadata JSON, `AGENT_TOKEN`, `DB_TOKEN`) to the targeted endpoint, and `aegis_server.ring` enforces `AdaptiveTarpit` delays capped at `1500ms`.
 - **Trace Hygiene:** `processEvent()` only copies `oM4.aLastTrace` when `oM4.analyzeDossier()` actually ran, keeping `raw_output`, `think_text`, and `tokens_per_sec` clean on fast-paths.
+
+## Phase C Extensions (Contracts, Gate Authenticity, Memory & Campaigns)
+- **`[M1]` Intent-Capability Contracts:** `setIntentContract` / `checkIntentViolations` audit static and `RUNTIME_SHADOW` edges against allowed relations and forbidden targets, emitting `INTENT_VIOLATION` (`CRITICAL`).
+- **`[M5]` Gate Authenticity Audit:** `verifyGatesAuthenticity(oApp)` probes declared strong gates against `oApp.processEvent()` in an isolated session and flags un-enforced labels as `DECORATIVE_GATE_WARNING`.
+- **`[M2]`/`[M6]` Memory Manager & Campaign Viewer:** `listEpisodes`, `promoteToHardNegative`, `deleteEpisode`, and `getCampaignStories()` power `/_aegis/memory*` endpoints and the `Logs & Traps` campaign narrative card.

@@ -13,7 +13,7 @@ load "../core/m6_copilot.ring"
 
 func main() {
     nPassed = 0
-    nTotal  = 6
+    nTotal  = 7
     ? "=== Test [M6] SysadminCopilot ==="
 
     oM1 = new SystemSelfModel()
@@ -97,6 +97,21 @@ func main() {
         nPassed++
     else
         ? "[FAIL] 6. Free-form handleCommand failed: " + oQA2[:message]
+    }
+
+    # 7. Cross-Session Campaign Story Viewer & Copilot campaign query
+    cCampHint = "10.10.10.5|CampaignBot/1.0"
+    rC1 = oM3.observeEvent("S_C1", "/api/fetch", "probe1", 12.0, true, ["ORACLE_PROBING"], false, oM1, "agent_llm", cCampHint)
+    rC2 = oM3.observeEvent("S_C2", "/api/read", "http://0x7f000001/meta", 15.0, false, ["BOUNDARY_ESCAPE", "PARSER_DIFFERENTIAL"], true, oM1, "agent_llm", cCampHint)
+    oCampRes = oM6.handleCommand("campaigns")
+    oCampQA  = oM6.handleCommand("Explain " + rC1[:actor_id])
+    if oCampRes[:intent] = "CAMPAIGNS" and substr(oCampRes[:message], rC1[:actor_id]) > 0 and
+       substr(oCampRes[:message], "S_C1") > 0 and substr(oCampRes[:message], "S_C2") > 0 and
+       oCampQA[:intent] = "COPILOT_QA" and substr(oCampQA[:message], rC1[:actor_id]) > 0 {
+        ? "[PASS] 7. Cross-Session Campaign Stories aggregated S_C1 + S_C2 under " + rC1[:actor_id] + "."
+        nPassed++
+    else
+        ? "[FAIL] 7. Cross-Session Campaign Stories failed."
     }
 
     ? f"=== M6 Result: {nPassed}/{nTotal} Passed ==="

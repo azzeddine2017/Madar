@@ -199,6 +199,75 @@ class EpisodicMemory {
     }
 
     /*
+    * Function: listEpisodes
+    * Description: Returns structured summaries of all episodes in memory.
+    */
+    func listEpisodes() {
+        aOut = []
+        for oEp in aEpisodes {
+            cKind = "LEARNED_ATTACK"
+            if oEp[:is_hard_negative] {
+                cKind = "HARD_NEGATIVE"
+            elseif oEp[:is_story]
+                cKind = "STORY_EPISODE"
+            elseif oEp[:evasion_wrapper] = "PROACTIVE_VACCINE"
+                cKind = "PROACTIVE_VACCINE"
+            }
+            aOut + [
+                :id               = oEp[:id],
+                :kind             = cKind,
+                :primitive_chain  = oEp[:primitive_chain],
+                :intent           = oEp[:intent],
+                :confidence       = oEp[:confidence],
+                :hit_count        = oEp[:hit_count],
+                :is_hard_negative = oEp[:is_hard_negative],
+                :is_story         = oEp[:is_story],
+                :sample           = oEp[:sample]
+            ]
+        }
+        return aOut
+    }
+
+    /*
+    * Function: deleteEpisode
+    * Description: Deletes an episode by ID.
+    */
+    func deleteEpisode(nId) {
+        for i = len(aEpisodes) to 1 step -1 {
+            if aEpisodes[i][:id] = nId {
+                del(aEpisodes, i)
+                return true
+            }
+        }
+        return false
+    }
+
+    /*
+    * Function: promoteToHardNegative
+    * Description: Promotes an episode by ID to a permanent Hard Negative.
+    */
+    func promoteToHardNegative(nId) {
+        for i = 1 to len(aEpisodes) {
+            if aEpisodes[i][:id] = nId {
+                aEpisodes[i][:is_hard_negative] = true
+                aEpisodes[i][:confidence]       = 1.0
+                aEpisodes[i][:evasion_wrapper]  = "ADMIN_PROMOTED_HN"
+                if bHasVectorDB and oVectorDB != NULL and oBgeModel != NULL {
+                    try {
+                        cSig = joinList(aEpisodes[i][:primitive_chain], "->") + "|ADMIN_PROMOTED_HN|" + aEpisodes[i][:intent] + "|" + aEpisodes[i][:sample]
+                        oVec = oBgeModel.embedding(cSig)
+                        oVectorDB.addDocument("HN|" + cSig, oVec)
+                        oVectorDB.saveDB(cVectorDbPath)
+                    catch
+                    }
+                }
+                return true
+            }
+        }
+        return false
+    }
+
+    /*
     * Function: hasExactSample
     * Description: Returns true if an episode with the exact sample text exists.
     */

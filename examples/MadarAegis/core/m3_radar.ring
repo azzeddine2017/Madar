@@ -372,6 +372,56 @@ class BehavioralRadar {
     }
 
     /*
+    * Function: getCampaignStories
+    * Description: Aggregates all sessions linked to each ActorId into structured
+    *              cross-session campaign narratives.
+    */
+    func getCampaignStories() {
+        aStories = []
+        for aEntry in aActors {
+            cActorId = aEntry[1]
+            oActor   = aEntry[2]
+            aSessIds = oActor[:sessions]
+            aEps     = []
+            nOod     = 0
+            nCres    = 0
+
+            for cSid in aSessIds {
+                oS = getOrCreateSession(cSid)
+                if oS[:ood_drift] { nOod++ }
+                if oS[:crescendo] { nCres++ }
+                for aEv in oS[:events] {
+                    if len(aEv) >= 2 and not listContains(aEps, aEv[2]) {
+                        aEps + aEv[2]
+                    }
+                }
+            }
+
+            cSessStr  = joinList(aSessIds, ", ")
+            cStageStr = joinList(oActor[:stages], "->")
+            if cStageStr = "" { cStageStr = "NONE" }
+            cEpStr = joinList(aEps, ", ")
+            if cEpStr = "" { cEpStr = "/" }
+
+            cTrapLbl = "MONITORED"
+            if oActor[:trapped] { cTrapLbl = "TRAPPED" }
+
+            cStory = f"Campaign {cActorId} ({cTrapLbl}): {len(aSessIds)} session(s) [{cSessStr}] | Stages: {cStageStr} | Targets: [{cEpStr}] | OOD={nOod}, Crescendo={nCres}"
+            aStories + [
+                :actor_id        = cActorId,
+                :sessions        = aSessIds,
+                :stages          = oActor[:stages],
+                :endpoints       = aEps,
+                :ood_count       = nOod,
+                :crescendo_count = nCres,
+                :trapped         = oActor[:trapped],
+                :story_text      = cStory
+            ]
+        }
+        return aStories
+    }
+
+    /*
     * Function: clearSession
     * Description: Resets session trail (e.g., after false-positive calibration).
     */

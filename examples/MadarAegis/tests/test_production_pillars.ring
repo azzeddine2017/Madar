@@ -13,7 +13,7 @@ load "madar_ai.ring"
 
 func main() {
     nPassed = 0
-    nTotal  = 25
+    nTotal  = 28
     ? "=== Test [PROD] Production Pillars ==="
 
     cTopoFile  = "tmp_test_topology.json"
@@ -363,14 +363,61 @@ func main() {
     }
     if fexists("tmp_test_act.json") { remove("tmp_test_act.json") }
 
-    # 25. Cleanup temp files
+    # 25. [M1]/[M5] Gate Authenticity Audit (DECORATIVE_GATE_WARNING vs enforced gate)
+    oAppGate = new MadarAegisApp("", "tmp_test_gateauth.json", false)
+    oAppGate.seedDefaultTopology()
+    oAppGate.oM1.addEdge("public_api", "internal_meta", "FILE_READ", ["Canonical_Path_Allowlist_Gate"])
+    aWarns1 = oAppGate.oM5.verifyGatesAuthenticity(oAppGate)
+    oAppGate.oM6.aAppliedGates + [:target = "internal_meta", :gate = "Canonical_Path_Allowlist_Gate"]
+    aWarns2 = oAppGate.oM5.verifyGatesAuthenticity(oAppGate)
+    if len(aWarns1) >= 1 and aWarns1[1][:type] = "DECORATIVE_GATE_WARNING" and len(aWarns2) = 0 {
+        ? "[PASS] 25. Gate Authenticity Audit detected DECORATIVE_GATE_WARNING and cleared once enforced."
+        nPassed++
+    else
+        ? "[FAIL] 25. Gate Authenticity Audit failed: w1=" + len(aWarns1) + " w2=" + len(aWarns2)
+    }
+    if fexists("tmp_test_gateauth.json") { remove("tmp_test_gateauth.json") }
+
+    # 26. [M6] Memory Manager (listEpisodes, promoteToHardNegative, deleteEpisode, buildMemoryListJSON)
+    oAppMem = new MadarAegisApp("", "tmp_test_memmgr.json", false)
+    oAppMem.seedDefaultTopology()
+    nEpId1 = oAppMem.oM2.oMemory.storeEpisode(["CONTROL_PLANE_CROSSING"], "RAW", "Test attack 1", false, "SELECT 1", 0.90)
+    nEpId2 = oAppMem.oM2.oMemory.storeEpisode(["BOUNDARY_ESCAPE"], "RAW", "Noise attack 2", false, "../tmp", 0.30)
+    aListed = oAppMem.oM2.oMemory.listEpisodes()
+    bProm   = oAppMem.oM2.oMemory.promoteToHardNegative(nEpId1)
+    bDel    = oAppMem.oM2.oMemory.deleteEpisode(nEpId2)
+    cMemJs  = buildMemoryListJSON(oAppMem)
+    if len(aListed) >= 2 and bProm and bDel and
+       substr(cMemJs, '"is_hard_negative":true') > 0 {
+        ? "[PASS] 26. Memory Manager listed, promoted to Hard Negative, deleted, & serialized JSON."
+        nPassed++
+    else
+        ? "[FAIL] 26. Memory Manager failed."
+    }
+    if fexists("tmp_test_memmgr.json") { remove("tmp_test_memmgr.json") }
+
+    # 27. [M1] Intent-Capability Contract violation in Self-Audit & /_aegis/status JSON
+    oAppInt = new MadarAegisApp("", "tmp_test_intent.json", false)
+    oAppInt.seedDefaultTopology()
+    oAppInt.oM1.setIntentContract("docs_api", ["HTTP_POST"], ["internal_meta"])
+    oAppInt.oM1.recordRuntimeEdge("docs_api", "internal_meta", "SECRET_READ")
+    cStInt = buildAegisStatusJSON(oAppInt, "")
+    if substr(cStInt, "INTENT_VIOLATION") > 0 and substr(cStInt, '"campaigns":') > 0 and substr(cStInt, '"gate_warnings":') > 0 {
+        ? "[PASS] 27. Intent-Capability Violation surfaced in Self-Audit & /_aegis/status JSON."
+        nPassed++
+    else
+        ? "[FAIL] 27. Intent-Capability Violation status JSON failed."
+    }
+    if fexists("tmp_test_intent.json") { remove("tmp_test_intent.json") }
+
+    # 28. Cleanup temp files
     remove(cTopoFile)
     remove(cStateFile)
     if not fexists(cTopoFile) and not fexists(cStateFile) {
-        ? "[PASS] 25. Temporary test artifacts cleaned up."
+        ? "[PASS] 28. Temporary test artifacts cleaned up."
         nPassed++
     else
-        ? "[FAIL] 25. Cleanup failed."
+        ? "[FAIL] 28. Cleanup failed."
     }
 
     ? f"=== PROD Result: {nPassed}/{nTotal} Passed ==="

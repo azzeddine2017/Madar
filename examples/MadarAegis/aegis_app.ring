@@ -110,27 +110,33 @@ class MadarAegisApp {
         aPrims   = aPrimRes[:primitives]
         nM2Ms    = (nanotime() - nTM2) / 1000000.0
 
-        # 1.5. Enforce active applied gates (e.g., Post_DNS_RFC1918_Egress_Gate)
-        if oM6.hasAppliedGate("Post_DNS_RFC1918_Egress_Gate") {
-            for cP in aPrims {
-                if cP = "BOUNDARY_ESCAPE" {
-                    oShadow = oM5.respondInShadow(cSessionId, cEndpoint, cPayload)
-                    nTotMs  = (nanotime() - nTStart) / 1000000.0
-                    cGateBrief = "[GATE ENFORCED] Post_DNS_RFC1918_Egress_Gate blocked BOUNDARY_ESCAPE on " + cSessionId
-                    recordEventAndDebug("EVENT", cSessionId, cEndpoint, "RED", 0.99, "GATE_BLOCK_AND_TRAP", true, false, nM2Ms, 0.0, 0.0, nTotMs, "APPLIED_GATE", "", "", "", "", 0.0, cGateBrief)
-                    return [
-                        :zone       = "RED",
-                        :score      = 0.99,
-                        :action     = "GATE_BLOCK_AND_TRAP",
-                        :primitives = aPrims,
-                        :radar      = NULL,
-                        :brain      = NULL,
-                        :shadow     = oShadow,
-                        :brief      = cGateBrief,
-                        :timing     = [:m2_ms = nM2Ms, :m3_ms = 0.0, :m4_ms = 0.0, :total_ms = nTotMs]
-                    ]
-                }
-            }
+        # 1.5. Enforce active applied gates
+        cEnforcedGate = ""
+        if oM6.hasAppliedGate("Post_DNS_RFC1918_Egress_Gate") and listContainsStr(aPrims, "BOUNDARY_ESCAPE") {
+            cEnforcedGate = "Post_DNS_RFC1918_Egress_Gate"
+        elseif oM6.hasAppliedGate("Canonical_Path_Allowlist_Gate") and listContainsStr(aPrims, "BOUNDARY_ESCAPE")
+            cEnforcedGate = "Canonical_Path_Allowlist_Gate"
+        elseif oM6.hasAppliedGate("Parameterized_Strict_Gate") and listContainsStr(aPrims, "CONTROL_PLANE_CROSSING")
+            cEnforcedGate = "Parameterized_Strict_Gate"
+        elseif oM6.hasAppliedGate("Server_Side_Policy_Limit_Gate") and (listContainsStr(aPrims, "CONFUSED_DEPUTY") or substr(lower(cPayload), "refund") > 0)
+            cEnforcedGate = "Server_Side_Policy_Limit_Gate"
+        }
+        if len(cEnforcedGate) > 0 {
+            oShadow = oM5.respondInShadow(cSessionId, cEndpoint, cPayload)
+            nTotMs  = (nanotime() - nTStart) / 1000000.0
+            cGateBrief = f"[GATE ENFORCED] {cEnforcedGate} blocked request on {cSessionId}"
+            recordEventAndDebug("EVENT", cSessionId, cEndpoint, "RED", 0.99, "GATE_BLOCK_AND_TRAP", true, false, nM2Ms, 0.0, 0.0, nTotMs, "APPLIED_GATE", "", "", "", "", 0.0, cGateBrief)
+            return [
+                :zone       = "RED",
+                :score      = 0.99,
+                :action     = "GATE_BLOCK_AND_TRAP",
+                :primitives = aPrims,
+                :radar      = NULL,
+                :brain      = NULL,
+                :shadow     = oShadow,
+                :brief      = cGateBrief,
+                :timing     = [:m2_ms = nM2Ms, :m3_ms = 0.0, :m4_ms = 0.0, :total_ms = nTotMs]
+            ]
         }
 
         # 1.6. Enforce Active Preemptive Gate (predicted next_move from M4)
@@ -389,6 +395,11 @@ class MadarAegisApp {
     * Function: registerPreemptiveGate / checkPreemptiveGate / clearPreemptiveGate
     * Description: Enforces temporary per-session restrictions on M4-predicted next_move.
     */
+    func listContainsStr(aList, cVal) {
+        for x in aList { if x = cVal { return true } }
+        return false
+    }
+
     func registerPreemptiveGate(cSessionId, cNextMove) {
         cMove = upper(trim(cNextMove))
         for aEntry in aPreemptiveBlocks {
