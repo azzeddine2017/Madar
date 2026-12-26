@@ -21,6 +21,7 @@ cLlmPath        = ""
 cDeepLlmPath    = ""
 bWantLLM        = false
 bWantDebug      = false
+bDevMode        = false
 bOpenBrowser    = false
 oApp            = NULL
 oServer         = NULL
@@ -52,6 +53,9 @@ func main() {
         }
         if cArg = "--debug" {
             bWantDebug = true
+        }
+        if cArg = "--dev" {
+            bDevMode = true
         }
         if cArg = "--open" {
             bOpenBrowser = true
@@ -91,18 +95,15 @@ func main() {
     oServer.route(:Get,  "/_aegis/callback/.*",    :handleCallbackNonce)
     oServer.route(:Get,  "/_aegis/callback",       :handleCallbackNonce)
     oServer.route(:Post, "/_aegis/purple",         :handlePurpleAudit)
+    oServer.route(:Post, "/_aegis/config",         :handleConfig)
     oServer.route(:Get,  "/favicon.ico", func {
         oServer.response().setStatus(204)
         oServer.setContent("", "text/plain")
     })
 
-    if len(cUpstreamTarget) > 0 {
-        oServer.route(:Get,  "/",   :handleProxyGet)
-        oServer.route(:Get,  "/.*", :handleProxyGet)
-        oServer.route(:Post, "/.*", :handleProxyPost)
-    else
-        oServer.route(:Get, "/", :handleSocDashboard)
-    }
+    oServer.route(:Get,  "/",   :handleDynamicGet)
+    oServer.route(:Get,  "/.*", :handleDynamicGet)
+    oServer.route(:Post, "/.*", :handleDynamicPost)
 
     cSocUrl = f"http://127.0.0.1:{nServerPort}/_aegis/soc?secret={cAegisSecret}"
     ? "===================================================================="
@@ -169,7 +170,29 @@ func handleSocDashboard() {
 func handleStatus() {
     if not verifyAegisSecret() { return }
     oServer.response().setStatus(200)
-    oServer.setContent(buildAegisStatusJSON(oApp, cUpstreamTarget), "application/json")
+    oServer.setContent(buildAegisStatusJSON(oApp, cUpstreamTarget, bDevMode), "application/json")
+}
+
+func handleConfig() {
+    if not verifyAegisSecret() { return }
+    cBody = trim(oServer.request().body())
+    aReq  = []
+    try { aReq = json_decode(cBody) catch }
+    cRawUp = getJsonStr(aReq, "upstream", "")
+    oVal = validateUpstreamConfig(cRawUp)
+    if not oVal[:valid] {
+        oServer.response().setStatus(400)
+        oServer.setContent('{"status":"error","message":"' + escSJson(oVal[:reason]) + '"}', "application/json")
+        return
+    }
+    cUpstreamTarget = oVal[:upstream]
+    if len(cUpstreamTarget) > 0 and oApp.oProber != NULL {
+        oApp.oProber.oScope.setAllowedHosts([cUpstreamTarget, "127.0.0.1:" + nServerPort])
+    }
+    cMode = "standalone"
+    if len(cUpstreamTarget) > 0 { cMode = "proxy" }
+    oServer.response().setStatus(200)
+    oServer.setContent('{"status":"ok","mode":"' + cMode + '","upstream_target":"' + escSJson(cUpstreamTarget) + '"}', "application/json")
 }
 
 func handleIngest() {
@@ -400,6 +423,29 @@ func handleCopilot() {
     oServer.setContent('{"status":"ok","source":"' + escSJson(cSrc) + '","elapsed_ms":' + nMs + ',"tokens_per_sec":' + nTps + ',"message":"' + escSJson(oRes[:message]) + '"}', "application/json")
 }
 
+func handleDynamicGet() {
+    if len(cUpstreamTarget) = 0 {
+        cP = oServer.request().path()
+        if cP = "/" or len(cP) = 0 {
+            handleSocDashboard()
+            return
+        }
+        oServer.response().setStatus(404)
+        oServer.setContent('{"status":"error","message":"Standalone mode: configure an App to Protect first"}', "application/json")
+        return
+    }
+    handleProxyCommon("GET", "")
+}
+
+func handleDynamicPost() {
+    if len(cUpstreamTarget) = 0 {
+        oServer.response().setStatus(404)
+        oServer.setContent('{"status":"error","message":"Standalone mode: configure an App to Protect first"}', "application/json")
+        return
+    }
+    handleProxyCommon("POST", oServer.request().body())
+}
+
 func handleProxyGet() {
     handleProxyCommon("GET", "")
 }
@@ -537,21 +583,57 @@ func buildWarRoomHTML() {
            '.msg{max-width:80%;padding:10px 14px;border-radius:10px;margin-bottom:10px;font-size:13px;line-height:1.5;white-space:pre-wrap;}' +
            '.msg.user{margin-left:auto;background:#1d4ed8;color:#fff;}.msg.bot{background:#1e293b;color:#e2e8f0;}' +
            '.msg .meta{font-size:11px;color:var(--muted);margin-top:4px;}' +
+           '.banner{padding:14px 18px;border-radius:12px;margin-bottom:16px;font-weight:700;font-size:15px;display:flex;justify-content:space-between;align-items:center;}' +
+           '.banner.ok{background:rgba(16,185,129,0.16);border:1px solid rgba(16,185,129,0.4);color:#6ee7b7;}' +
+           '.banner.warn{background:rgba(245,158,11,0.16);border:1px solid rgba(245,158,11,0.45);color:#fcd34d;}' +
+           '.dev-only{display:none;}.sb-foot{margin-top:auto;padding-top:12px;border-top:1px solid var(--border);}' +
            '</style></head><body>' +
            '<div class="sidebar">' +
            '<div class="brand"><div class="shield">MA</div><div><b>MadarAegis</b><div style="font-size:11px;color:var(--muted)">v1.0 Guardian</div></div></div>' +
-           '<button class="navbtn active" data-view="overview">Overview</button>' +
-           '<button class="navbtn" data-view="lab">Attack Lab</button>' +
-           '<button class="navbtn" data-view="logs">Logs &amp; Traps</button>' +
-           '<button class="navbtn" data-view="map">Trust Map &amp; Gates</button>' +
-           '<button class="navbtn" data-view="chat">Copilot Chat</button>' +
-           '<button class="navbtn" data-view="debug">Debug &amp; Timing</button>' +
+           '<button class="navbtn simple-only active" data-view="s-home">Protection</button>' +
+           '<button class="navbtn simple-only" data-view="s-activity">Activity &amp; Threats</button>' +
+           '<button class="navbtn simple-only" data-view="s-assistant">Assistant</button>' +
+           '<button class="navbtn dev-only" data-view="overview">Overview</button>' +
+           '<button class="navbtn dev-only" data-view="lab">Attack Lab</button>' +
+           '<button class="navbtn dev-only" data-view="logs">Logs &amp; Traps</button>' +
+           '<button class="navbtn dev-only" data-view="map">Trust Map &amp; Gates</button>' +
+           '<button class="navbtn dev-only" data-view="chat">Copilot Chat</button>' +
+           '<button class="navbtn dev-only" data-view="debug">Debug &amp; Timing</button>' +
+           '<div class="sb-foot"><button class="navbtn" id="btnDevMode">Developer Mode: OFF</button></div>' +
            '</div>' +
            '<div class="main">' +
            '<div class="topbar"><div class="pills" id="topStats"><div class="pill">Connecting...</div></div>' +
-           '<div><button class="act sec" id="btnDebugToggle">Debug: OFF</button><button class="act" id="btnRefresh">Refresh</button></div></div>' +
+           '<div><button class="act sec dev-only" id="btnDebugToggle">Debug: OFF</button><button class="act" id="btnRefresh">Refresh</button></div></div>' +
            '<div class="content">' +
-           '<div class="view active" id="view-overview">' +
+           '<div class="view active" id="view-s-home">' +
+           '<div class="banner ok" id="simpleBanner"><span>Status: Protected</span><span id="simpleModeBadge" style="font-size:12px;font-weight:500;">Standalone</span></div>' +
+           '<div class="card"><h2>App to Protect</h2>' +
+           '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;">' +
+           '<input id="simpleTarget" placeholder="127.0.0.1:3000" style="width:240px"/>' +
+           '<button class="act" id="btnStartProtect">Start Protecting</button>' +
+           '<button class="act sec" id="btnStopProtect">Standalone</button></div>' +
+           '<div id="portPills"></div></div>' +
+           '<div class="kpis" style="grid-template-columns:repeat(3,1fr);">' +
+           '<div class="kpi"><div class="lbl">Protected Target</div><div class="val" id="sKpiTarget" style="font-size:18px;">Standalone</div></div>' +
+           '<div class="kpi"><div class="lbl">Threats Stopped</div><div class="val" id="sKpiStopped">0</div></div>' +
+           '<div class="kpi"><div class="lbl">Risks to Fix</div><div class="val" id="sKpiRisks">0</div></div></div>' +
+           '<div class="card"><h2>Security Check</h2>' +
+           '<button class="act" id="btnSimpleVerify" style="font-size:14px;padding:11px 18px;">Verify &amp; Protect My App</button>' +
+           '<div id="simpleVerifyMsg" style="margin-top:10px;font-size:13px;color:var(--muted);">Click to scan your app and highlight any risks in plain language.</div>' +
+           '<ul id="simpleRisks" style="margin-top:12px;padding-left:18px;"></ul></div>' +
+           '</div>' +
+           '<div class="view" id="view-s-activity">' +
+           '<div class="card"><h2>Activity &amp; Threats</h2>' +
+           '<table><thead><tr><th>Time</th><th>Source / Visitor</th><th>What Happened</th><th>Action Taken</th></tr></thead><tbody id="simpleActBody"></tbody></table></div>' +
+           '</div>' +
+           '<div class="view" id="view-s-assistant">' +
+           '<div class="chat-box">' +
+           '<div style="margin-bottom:8px;"><button class="act chip" id="sChipSafe">Am I safe right now?</button><button class="act chip" id="sChipThreat">What was the latest threat?</button><button class="act chip" id="sChipHarden">How can I harden my app?</button></div>' +
+           '<div class="chat-msgs" id="sChatMsgs"></div>' +
+           '<div style="display:flex;gap:8px;"><input id="sCmd" style="flex:1" placeholder="Ask a question about your app security..."/>' +
+           '<button class="act" id="sBtnRun">Ask</button></div>' +
+           '</div></div>' +
+           '<div class="view" id="view-overview">' +
            '<div class="kpis">' +
            '<div class="kpi"><div class="lbl">Trust Nodes (Auto)</div><div class="val" id="kpiNodes">0</div></div>' +
            '<div class="kpi"><div class="lbl">Open ImmunityTickets</div><div class="val" id="kpiTickets">0</div></div>' +
@@ -616,13 +698,19 @@ func buildWarRoomHTML() {
            '</div></div>' +
            '<script>' +
            'const urlSec=new URLSearchParams(location.search).get("secret");if(urlSec){sessionStorage.setItem("aegis_secret",urlSec);}' +
-           'const sec=sessionStorage.getItem("aegis_secret")||"";let bBusy=false;let curFilter="all";let lastData=null;' +
+           'const sec=sessionStorage.getItem("aegis_secret")||"";let bBusy=false;let curFilter="all";let lastData=null;let isDevMode=false;let devInitApplied=false;' +
            'async function api(path,method="GET",body=null){const opts={method,headers:{"X-Aegis-Secret":sec,"Content-Type":"application/json"}};if(body)opts.body=JSON.stringify(body);const r=await fetch(path,opts);return await r.json();}' +
            'function clr(el){while(el.firstChild)el.removeChild(el.firstChild);}' +
-           'document.querySelectorAll(".navbtn").forEach(b=>{b.onclick=()=>{document.querySelectorAll(".navbtn").forEach(x=>x.classList.remove("active"));document.querySelectorAll(".view").forEach(x=>x.classList.remove("active"));b.classList.add("active");document.getElementById("view-"+b.dataset.view).classList.add("active");if(b.dataset.view==="logs"&&lastData)renderLogs(lastData);};});' +
+           'function switchView(v){document.querySelectorAll(".navbtn").forEach(x=>x.classList.remove("active"));document.querySelectorAll(".view").forEach(x=>x.classList.remove("active"));const nb=document.querySelector(`[data-view="${v}"]`);if(nb)nb.classList.add("active");const vw=document.getElementById("view-"+v);if(vw)vw.classList.add("active");if(v==="logs"&&lastData)renderLogs(lastData);}' +
+           'function applyModeUI(dev){isDevMode=dev;document.querySelectorAll(".dev-only").forEach(el=>{el.style.display=dev?"block":"none";});document.querySelectorAll(".simple-only").forEach(el=>{el.style.display=dev?"none":"block";});const b=document.getElementById("btnDevMode");b.textContent=dev?"Developer Mode: ON":"Developer Mode: OFF";const dbgBtn=document.getElementById("btnDebugToggle");if(dbgBtn)dbgBtn.style.display=dev?"inline-block":"none";switchView(dev?"overview":"s-home");}' +
+           'document.getElementById("btnDevMode").onclick=()=>applyModeUI(!isDevMode);' +
+           'document.querySelectorAll(".navbtn[data-view]").forEach(b=>{b.onclick=()=>switchView(b.dataset.view);});' +
            'document.querySelectorAll("[data-flt]").forEach(b=>{b.onclick=()=>{curFilter=b.dataset.flt;if(lastData)renderLogs(lastData);};});' +
+           'function renderSimple(d){const b=document.getElementById("simpleBanner");const openRisks=(d.tickets||[]).length;b.className=openRisks>0?"banner warn":"banner ok";b.firstChild.textContent=openRisks>0?`Status: Action Needed (${openRisks} risk(s) found)`:"Status: Protected";document.getElementById("simpleModeBadge").textContent=d.upstream_target?`Protecting ${d.upstream_target}`:"Standalone Mode";const inp=document.getElementById("simpleTarget");if(document.activeElement!==inp&&!inp.value&&d.upstream_target)inp.value=d.upstream_target;document.getElementById("sKpiTarget").textContent=d.upstream_target||"Standalone";document.getElementById("sKpiStopped").textContent=(d.trapped_count||0)+(d.applied_gates_count||0);document.getElementById("sKpiRisks").textContent=openRisks;const pp=document.getElementById("portPills");clr(pp);(d.discovered_ports||[]).forEach(pt=>{const btn=document.createElement("button");btn.className="act chip";btn.textContent=pt;btn.onclick=()=>{inp.value=pt;};pp.appendChild(btn);});const sr=document.getElementById("simpleRisks");clr(sr);(d.tickets||[]).forEach(t=>{const li=document.createElement("li");li.style.marginBottom="8px";const sp=document.createElement("span");sp.textContent=(t.plain_summary||t.missing_gate)+" ";const fx=document.createElement("button");fx.className="act";fx.textContent="Fix Now";fx.onclick=()=>{if(confirm(`Apply protection: ${t.plain_summary||t.missing_gate}?`))runChat(`apply gate ${t.id}`,true);};li.appendChild(sp);li.appendChild(fx);sr.appendChild(li);});if(sr.children.length===0){const li=document.createElement("li");li.textContent="No open risks detected. Your app is protected.";sr.appendChild(li);}const sab=document.getElementById("simpleActBody");clr(sab);(d.event_logs||[]).slice(-20).reverse().forEach(ev=>{const tr=document.createElement("tr");const actTxt=ev.is_shadow?"Trapped in Honeypot":(ev.zone==="RED"?"Blocked":"Allowed");const what=ev.brief||`${ev.endpoint} (${ev.zone})`;[Number(ev.total_ms).toFixed(1)+"ms",ev.session_id,what,actTxt].forEach(v=>{const td=document.createElement("td");td.textContent=v;tr.appendChild(td);});const tdBtn=document.createElement("td");if(ev.is_shadow||ev.zone==="ORANGE"||ev.zone==="RED"){const bfp=document.createElement("button");bfp.className="act sec";bfp.textContent="Trust User (False Alarm)";bfp.onclick=()=>runChat(`false-positive ${ev.session_id}`,false);tdBtn.appendChild(bfp);}tr.appendChild(tdBtn);sab.appendChild(tr);});}' +
            'function renderLogs(d){const tb=document.getElementById("logBody");clr(tb);(d.event_logs||[]).slice().reverse().forEach(ev=>{if(curFilter==="critical"&&ev.zone!=="ORANGE"&&ev.zone!=="RED")return;if(curFilter==="shadow"&&!ev.is_shadow)return;if(curFilter==="hn"&&!ev.is_hard_negative)return;const tr=document.createElement("tr");const flags=[];if(ev.actor_linked&&ev.actor_id)flags.push(ev.actor_id);if(ev.ood_drift)flags.push("OOD");if(ev.crescendo)flags.push("CRESCENDO");const sessLbl=flags.length?`${ev.session_id} [${flags.join(",")}]`:ev.session_id;[sessLbl,ev.endpoint,`${ev.zone} (${Number(ev.score).toFixed(2)})`,ev.action,`${Number(ev.total_ms).toFixed(2)}ms`,ev.brief||"-"].forEach(v=>{const td=document.createElement("td");td.textContent=v;tr.appendChild(td);});tb.appendChild(tr);});}' +
            'async function refresh(force=false){if(bBusy&&!force)return;try{const d=await api("/_aegis/status");lastData=d;' +
+           'if(!devInitApplied){devInitApplied=true;applyModeUI(!!d.dev_mode);}' +
+           'renderSimple(d);' +
            'const ts=document.getElementById("topStats");clr(ts);[`Mode: ${d.mode}`,`LLM: ${d.llm_active?"ACTIVE":"STANDBY"}`,`VectorDB: ${d.vector_db_active?"ON":"MEM"}`,`Nodes: ${d.nodes_count} (+${d.auto_discovered_nodes||0})`,`Trapped: ${d.trapped_count}`].forEach(t=>{const p=document.createElement("div");p.className="pill";p.textContent=t;ts.appendChild(p);});' +
            'document.getElementById("btnDebugToggle").textContent=d.debug_mode?"Debug: ON":"Debug: OFF";' +
            'document.getElementById("kpiNodes").textContent=`${d.nodes_count} (${d.auto_discovered_nodes||0})`;document.getElementById("kpiTickets").textContent=d.immunity_tickets;document.getElementById("kpiTrapped").textContent=`${d.trapped_count} / ${d.learned_attacks||0}`;document.getElementById("kpiAvgMs").textContent=Number(d.avg_ms).toFixed(2)+" ms";' +
@@ -663,6 +751,14 @@ func buildWarRoomHTML() {
            'document.getElementById("btnLoadMem").onclick=()=>loadMemory();' +
            'document.getElementById("btnPruneMem").onclick=async()=>{await api("/_aegis/memory/prune","POST",{});loadMemory();refresh(true);};' +
            'document.getElementById("btnDebugToggle").onclick=async()=>{await api("/_aegis/debug","POST",{});refresh(true);};' +
+           'document.getElementById("btnStartProtect").onclick=async()=>{const up=document.getElementById("simpleTarget").value.trim();const j=await api("/_aegis/config","POST",{upstream:up});document.getElementById("simpleVerifyMsg").textContent=j.status==="ok"?`Now protecting ${j.upstream_target||"Standalone"}`:"Error: "+(j.message||"invalid");refresh(true);};' +
+           'document.getElementById("btnStopProtect").onclick=async()=>{document.getElementById("simpleTarget").value="";await api("/_aegis/config","POST",{upstream:""});refresh(true);};' +
+           'document.getElementById("btnSimpleVerify").onclick=async()=>{bBusy=true;document.getElementById("simpleVerifyMsg").textContent="Verifying your app...";try{if(lastData&&lastData.upstream_target){const j=await api("/_aegis/purple","POST",{});document.getElementById("simpleVerifyMsg").textContent=`Checked ${j.crawled_endpoints} endpoints: ${j.proven_count} proven issue(s), ${j.shielded_count} shielded.`;}else{const j=await api("/_aegis/audit","POST",{});document.getElementById("simpleVerifyMsg").textContent=`Self-audit complete: ${(j.tickets||[]).length} risk(s) checked.`;}}finally{bBusy=false;refresh(true);}};' +
+           'async function askSimple(q){if(!q)return;const box=document.getElementById("sChatMsgs");const u=document.createElement("div");u.className="msg user";u.textContent=q;box.appendChild(u);bBusy=true;try{const j=await api("/_aegis/copilot","POST",{command:q,confirm:0});const b=document.createElement("div");b.className="msg bot";b.textContent=j.message;box.appendChild(b);box.scrollTop=box.scrollHeight;}finally{bBusy=false;refresh(true);}}' +
+           'document.getElementById("sChipSafe").onclick=()=>askSimple("self-audit");' +
+           'document.getElementById("sChipThreat").onclick=()=>askSimple("campaigns");' +
+           'document.getElementById("sChipHarden").onclick=()=>askSimple("inspect node fetch_url");' +
+           'document.getElementById("sBtnRun").onclick=()=>{const el=document.getElementById("sCmd");const v=el.value;el.value="";askSimple(v);};' +
            'refresh(true);loadMemory();setInterval(()=>refresh(false),2000);' +
            '</script></body></html>'
 }

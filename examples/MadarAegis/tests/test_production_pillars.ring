@@ -13,7 +13,7 @@ load "madar_ai.ring"
 
 func main() {
     nPassed = 0
-    nTotal  = 28
+    nTotal  = 30
     ? "=== Test [PROD] Production Pillars ==="
 
     cTopoFile  = "tmp_test_topology.json"
@@ -410,14 +410,43 @@ func main() {
     }
     if fexists("tmp_test_intent.json") { remove("tmp_test_intent.json") }
 
-    # 28. Cleanup temp files
+    # 28. Simple Guardian Mode: validateUpstreamConfig & plain-language risk translator
+    oCfgOk  = validateUpstreamConfig("http://127.0.0.1:3000/")
+    oCfgClr = validateUpstreamConfig("")
+    oCfgBad = validateUpstreamConfig("invalid_no_port")
+    cPlain  = translateRiskPlain("Post_DNS_RFC1918_Egress_Gate", "net_out")
+    if oCfgOk[:valid] and oCfgOk[:upstream] = "127.0.0.1:3000" and
+       oCfgClr[:valid] and oCfgClr[:upstream] = "" and
+       not oCfgBad[:valid] and
+       substr(cPlain, "internal services") > 0 {
+        ? "[PASS] 28. Dynamic upstream config validator & plain-language risk translator verified."
+        nPassed++
+    else
+        ? "[FAIL] 28. Simple Guardian config/translator failed."
+    }
+
+    # 29. Status JSON exposes dev_mode, upstream_target, & plain_summary + server HTML check
+    cStSimple = buildAegisStatusJSON(oAppInt, "127.0.0.1:3000", false)
+    cSrvSrc   = read("../aegis_server.ring")
+    if substr(cStSimple, '"dev_mode":false') > 0 and
+       substr(cStSimple, '"upstream_target":"127.0.0.1:3000"') > 0 and
+       substr(cStSimple, '"plain_summary":') > 0 and
+       substr(cSrvSrc, "Verify &amp; Protect My App") > 0 and
+       substr(cSrvSrc, "Developer Mode: OFF") > 0 {
+        ? "[PASS] 29. Status JSON & Simple/Developer Two-Mode Cockpit HTML verified."
+        nPassed++
+    else
+        ? "[FAIL] 29. Simple/Developer status/HTML check failed."
+    }
+
+    # 30. Cleanup temp files
     remove(cTopoFile)
     remove(cStateFile)
     if not fexists(cTopoFile) and not fexists(cStateFile) {
-        ? "[PASS] 28. Temporary test artifacts cleaned up."
+        ? "[PASS] 30. Temporary test artifacts cleaned up."
         nPassed++
     else
-        ? "[FAIL] 28. Cleanup failed."
+        ? "[FAIL] 30. Cleanup failed."
     }
 
     ? f"=== PROD Result: {nPassed}/{nTotal} Passed ==="

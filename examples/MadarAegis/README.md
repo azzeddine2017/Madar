@@ -95,6 +95,10 @@ ring2exe aegis.ring
   - Deterministic Proof Oracles (`PROVEN` vs `UNPROVEN`): SSRF Callback Nonce (`GET /_aegis/callback/:nonce`), Dual-Account IDOR (`token_a` vs `token_b`), Reflected XSS (`<aegis_xss_NONCE>` in `text/html` without CSP), Path Traversal structural markers, Timing SQLi repeatable delta, and Indirect Prompt Injection.
   - `Before vs After` Shield verification (`POST /_aegis/purple`, `purple-scan` in Copilot, **Run Proof Scan** button), `LessonsStore` (`data/aegis_lessons.json`), and **SARIF v2.1.0** export (`data/aegis_purple_report.sarif`).
 
+- **Simple Guardian Mode (Default) & Developer Mode (`--dev`):**
+  - By default, `/_aegis/soc` opens in **Simple Guardian Mode** (3 calm tabs: **Protection**, **Activity & Threats**, **Assistant**) with plain-language risk descriptions, dynamic **App to Protect** configuration (`POST /_aegis/config` without restarting), and 1-click **Verify & Protect My App** + **Fix Now**.
+  - Pass `--dev` or toggle **Developer Mode: ON** at the bottom of the sidebar to access all 6 engineering tabs (`Overview`, `Attack Lab`, `Logs & Traps`, `Trust Map & Gates`, `Copilot Chat`, `Debug & Timing`).
+
 ## Running Tests
 ```powershell
 cd examples\MadarAegis\tests

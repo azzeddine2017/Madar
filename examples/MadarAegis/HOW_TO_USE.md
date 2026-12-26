@@ -6,11 +6,17 @@ This guide explains how to launch **MadarAegis**, protect a local service, and u
 
 ## 1. Prerequisites & 1-Command Launch
 
-### A) Fast Lightweight Mode (Without LLM — Fastest `< 15ms` Response)
-Ideal for daily operation on low-spec machines or server monitoring without CPU inference overhead:
+### A) Default Simple Guardian Mode (Recommended — Calm 3-Tab UI)
+Simply launch `aegis.bat` (Windows) or `./aegis.sh` (Linux/macOS):
 ```powershell
 cd examples\MadarAegis
-..\..\bin\ring.exe aegis.ring --protect 127.0.0.1:3000 --open
+aegis.bat --open
+```
+In the **Protection** tab, enter your app's address (e.g. `127.0.0.1:3000`) or click a discovered port pill, press **Start Protecting**, and click **Verify & Protect My App** to scan and fix risks in 1 click.
+
+To open directly in **Developer Mode** (all 6 engineering tabs), pass `--dev`:
+```powershell
+..\..\bin\ring.exe aegis.ring --protect 127.0.0.1:3000 --dev --open
 ```
 
 ### B) Full Local AI Mode (`--llm` + `--deep-llm`)

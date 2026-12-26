@@ -55,11 +55,91 @@ func ensureSecretDir(cFilePath) {
 }
 
 /*
+* Function: translateRiskPlain
+* Description: Translates technical gates/tickets into calm, plain-language
+*              risk summaries and fix labels for Simple Guardian Mode.
+*/
+func translateRiskPlain(cGateName, cTarget = "") {
+    cUp = upper(trim("" + cGateName))
+    if substr(cUp, "RFC1918") > 0 or substr(cUp, "POST_DNS") > 0 or substr(cUp, "EGRESS") > 0 {
+        return "Outbound URL fetching could reach internal services — Enforce safe URL filtering"
+    }
+    if substr(cUp, "CANONICAL_PATH") > 0 or substr(cUp, "PATH_ALLOWLIST") > 0 {
+        return "File path input could expose local files — Enforce safe path boundaries"
+    }
+    if substr(cUp, "PARAMETERIZED") > 0 or substr(cUp, "SQL") > 0 {
+        return "Input reaches database/interpreter — Enforce strict query parameterization"
+    }
+    if substr(cUp, "POLICY_LIMIT") > 0 or substr(cUp, "REFUND") > 0 {
+        return "Business/AI policy enforced only in prompt — Enforce server-side limit"
+    }
+    if len(trim(cTarget)) > 0 {
+        return "Unprotected access path to " + cTarget + " — Apply recommended protection"
+    }
+    return "Security gap detected — Apply recommended protection"
+}
+
+/*
+* Function: validateUpstreamConfig
+* Description: Validates a dynamic upstream host:port (or empty string to clear).
+* Outputs: [:valid, :upstream, :reason]
+*/
+func validateUpstreamConfig(cRawTarget) {
+    cWork = trim("" + cRawTarget)
+    if len(cWork) = 0 {
+        return [:valid = true, :upstream = "", :reason = "CLEARED"]
+    }
+    cLow = lower(cWork)
+    if left(cLow, 7) = "http://" { cWork = substr(cWork, 8) }
+    if left(cLow, 8) = "https://" { cWork = substr(cWork, 9) }
+    nSlash = substr(cWork, "/")
+    if nSlash > 0 { cWork = left(cWork, nSlash - 1) }
+
+    nCol = substr(cWork, ":")
+    if nCol <= 1 or nCol = len(cWork) {
+        return [:valid = false, :upstream = "", :reason = "Format must be host:port (e.g. 127.0.0.1:3000)"]
+    }
+    cHost = left(cWork, nCol - 1)
+    cPort = substr(cWork, nCol + 1)
+    for i = 1 to len(cHost) {
+        nA = ascii(cHost[i])
+        bOk = (nA >= 48 and nA <= 57) or (nA >= 65 and nA <= 90) or (nA >= 97 and nA <= 122) or cHost[i] = "." or cHost[i] = "-"
+        if not bOk {
+            return [:valid = false, :upstream = "", :reason = "Invalid host characters"]
+        }
+    }
+    for i = 1 to len(cPort) {
+        nA = ascii(cPort[i])
+        if nA < 48 or nA > 57 {
+            return [:valid = false, :upstream = "", :reason = "Port must be numeric"]
+        }
+    }
+    nPort = 0 + cPort
+    if nPort < 1 or nPort > 65535 {
+        return [:valid = false, :upstream = "", :reason = "Port out of range (1..65535)"]
+    }
+    return [:valid = true, :upstream = cHost + ":" + nPort, :reason = "OK"]
+}
+
+func extractDiscoveredPorts(oApp) {
+    aPorts = []
+    if oApp = NULL or oApp.oM1 = NULL { return aPorts }
+    for oN in oApp.oM1.aNodes {
+        cId = "" + oN[:id]
+        if left(cId, 9) = "svc_port_" {
+            cP = substr(cId, 10)
+            if len(cP) > 0 { aPorts + ("127.0.0.1:" + cP) }
+        }
+    }
+    return aPorts
+}
+
+/*
 * Function: buildAegisStatusJSON
 * Description: Builds structured JSON for GET /_aegis/status (used by live
 *              flicker-free Cockpit polling).
 */
-func buildAegisStatusJSON(oApp, cUpstreamTarget = "") {
+func buildAegisStatusJSON(oApp, cUpstreamTarget = "", bDevMode = false) {
     aTickets = oApp.oM5.runSelfAudit(oApp.oM1, oApp.oM2, oApp.oM4)
 
     # Nodes JSON
@@ -87,10 +167,12 @@ func buildAegisStatusJSON(oApp, cUpstreamTarget = "") {
     for i = 1 to len(aTickets) {
         oT = aTickets[i]
         if i > 1 { cTicketsJson += "," }
+        cPlain = translateRiskPlain(oT[:missing_m1_gate], oT[:target])
         cTicketsJson += '{"id":"' + escSJson(oT[:ticket_id]) +
                         '","severity":"' + escSJson(oT[:severity]) +
                         '","target":"' + escSJson(oT[:target]) +
                         '","missing_gate":"' + escSJson(oT[:missing_m1_gate]) +
+                        '","plain_summary":"' + escSJson(cPlain) +
                         '","weakness_type":"' + escSJson("" + oT[:weakness_type]) +
                         '","attack_hypothesis":"' + escSJson("" + oT[:attack_hypothesis]) +
                         '","poc_test_idea":"' + escSJson("" + oT[:poc_test_idea]) +
@@ -224,6 +306,9 @@ func buildAegisStatusJSON(oApp, cUpstreamTarget = "") {
     if oApp.oM2.oMemory.bHasVectorDB { cVecBool = "true" }
     cDbgBool = "false"
     if oApp.bDebugMode { cDbgBool = "true" }
+    cDevBool = "false"
+    if bDevMode { cDevBool = "true" }
+    cPortsJson = strListToSJson(extractDiscoveredPorts(oApp))
     cMode = "standalone"
     if len(cUpstreamTarget) > 0 { cMode = "proxy" }
     nAvgMs = 0.0
@@ -231,7 +316,10 @@ func buildAegisStatusJSON(oApp, cUpstreamTarget = "") {
     nAutoNodes = 0
     if oApp.oDiscover != NULL { nAutoNodes = oApp.oDiscover.nAutoDiscoveredCount }
 
-    return '{"status":"ok","mode":"' + cMode + '","llm_active":' + cLlmBool + ',"vector_db_active":' + cVecBool +
+    return '{"status":"ok","mode":"' + cMode + '","dev_mode":' + cDevBool +
+           ',"upstream_target":"' + escSJson(cUpstreamTarget) +
+           '","discovered_ports":' + cPortsJson +
+           ',"llm_active":' + cLlmBool + ',"vector_db_active":' + cVecBool +
            ',"debug_mode":' + cDbgBool +
            ',"avg_ms":' + nAvgMs +
            ',"nodes_count":' + len(oApp.oM1.aNodes) +
