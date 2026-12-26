@@ -264,7 +264,9 @@ class MadarAegisApp {
             }
 
             cBrief = oM6.formatBriefing(cSessionId, oRadRes, oBrainRes, cPayload)
-            aBriefings + cBrief
+            if not isInternalProbeSession(cSessionId) {
+                aBriefings + cBrief
+            }
 
             # Register Active Preemptive Gate for predicted next_move
             if oBrainRes != NULL and len("" + oBrainRes[:next_move]) > 0 and upper(oBrainRes[:next_move]) != "NONE" {
@@ -335,6 +337,7 @@ class MadarAegisApp {
     }
 
     func recordEventAndDebug(cKind, cSessionId, cEndpoint, cZone, nScore, cAction, bShadow, bHN, nM2Ms, nM3Ms, nM4Ms, nTotMs, cSource, cFbReason, cPrompt, cRawOut, cThink, nTps, cBrief, cActorId = "", bActorLinked = false, bOodDrift = false, bCrescendo = false) {
+        if isInternalProbeSession(cSessionId) { return }
         nTotalEventCount++
         nTotalMsSum += nTotMs
 
@@ -421,6 +424,11 @@ class MadarAegisApp {
     * Function: registerPreemptiveGate / checkPreemptiveGate / clearPreemptiveGate
     * Description: Enforces temporary per-session restrictions on M4-predicted next_move.
     */
+    func isInternalProbeSession(cSessionId) {
+        cS = "" + cSessionId
+        return left(cS, 13) = "S_GATE_AUDIT_" or left(cS, 10) = "FUZZ_TWIN_" or left(cS, 9) = "S_PURPLE_"
+    }
+
     func listContainsStr(aList, cVal) {
         for x in aList { if x = cVal { return true } }
         return false

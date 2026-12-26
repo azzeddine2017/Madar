@@ -13,7 +13,7 @@ load "madar_ai.ring"
 
 func main() {
     nPassed = 0
-    nTotal  = 32
+    nTotal  = 33
     ? "=== Test [PROD] Production Pillars ==="
 
     cTopoFile  = "tmp_test_topology.json"
@@ -469,14 +469,29 @@ func main() {
         ? "[FAIL] 31. observeRuntimeTraffic sanitization failed."
     }
 
-    # 32. Cleanup temp files
+    # 32. Internal audit/prober probe sessions do NOT pollute aEventLogs
+    oAppCleanLog = new MadarAegisApp("", "tmp_test_cleanlog.json", false)
+    oAppCleanLog.seedDefaultTopology()
+    oAppCleanLog.oM1.addEdge("public_api", "internal_meta", "FILE_READ", ["Canonical_Path_Allowlist_Gate"])
+    oAppCleanLog.oM5.verifyGatesAuthenticity(oAppCleanLog)
+    oAppCleanLog.processEvent("FUZZ_TWIN_1", "/api/fetch", "http://0x7f000001/", 10.0, false, "fetch_url")
+    oAppCleanLog.processEvent("S_PURPLE_SHIELD_1", "/api/debts", "GET /api/debts", 10.0, false, "public_api")
+    if len(oAppCleanLog.aEventLogs) = 0 and len(oAppCleanLog.aBriefings) = 0 {
+        ? "[PASS] 32. Internal audit/fuzz/purple probe sessions did not pollute aEventLogs or aBriefings."
+        nPassed++
+    else
+        ? "[FAIL] 32. Internal probe log pollution: events=" + len(oAppCleanLog.aEventLogs) + " briefs=" + len(oAppCleanLog.aBriefings)
+    }
+    if fexists("tmp_test_cleanlog.json") { remove("tmp_test_cleanlog.json") }
+
+    # 33. Cleanup temp files
     remove(cTopoFile)
     remove(cStateFile)
     if not fexists(cTopoFile) and not fexists(cStateFile) {
-        ? "[PASS] 32. Temporary test artifacts cleaned up."
+        ? "[PASS] 33. Temporary test artifacts cleaned up."
         nPassed++
     else
-        ? "[FAIL] 32. Cleanup failed."
+        ? "[FAIL] 33. Cleanup failed."
     }
 
     ? f"=== PROD Result: {nPassed}/{nTotal} Passed ==="
