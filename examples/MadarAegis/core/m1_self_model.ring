@@ -416,6 +416,16 @@ class SystemSelfModel {
     */
     func applyGateToTarget(cTargetSpec, cGateName) {
         nUpdated = 0
+        if substr(cTargetSpec, ",") > 0 {
+            aList = split(cTargetSpec, ",")
+            for cSub in aList {
+                cClean = trim(cSub)
+                if len(cClean) > 0 {
+                    nUpdated += applyGateToTarget(cClean, cGateName)
+                }
+            }
+            return nUpdated
+        }
         if substr(cTargetSpec, "->") > 0 {
             aParts = split(cTargetSpec, "->")
             if len(aParts) >= 2 {

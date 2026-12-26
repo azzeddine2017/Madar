@@ -123,6 +123,10 @@ class MadarAegisApp {
             cEnforcedGate = "Parameterized_Strict_Gate"
         elseif oM6.hasAppliedGate("Server_Side_Policy_Limit_Gate") and (listContainsStr(aPrims, "CONFUSED_DEPUTY") or substr(lower(cPayload), "refund") > 0)
             cEnforcedGate = "Server_Side_Policy_Limit_Gate"
+        elseif oM6.hasAppliedGate("Egress_DLP_Allowlist_Gate") and (listContainsStr(aPrims, "COVERT_EXFILTRATION") or listContainsStr(aPrims, "BOUNDARY_ESCAPE"))
+            cEnforcedGate = "Egress_DLP_Allowlist_Gate"
+        elseif oM6.hasAppliedGate("Strict_Capability_Gate") and len(aPrims) > 0
+            cEnforcedGate = "Strict_Capability_Gate"
         }
         if len(cEnforcedGate) > 0 {
             oShadow = oM5.respondInShadow(cSessionId, cEndpoint, cPayload)

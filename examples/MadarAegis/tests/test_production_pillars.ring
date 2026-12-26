@@ -13,7 +13,7 @@ load "madar_ai.ring"
 
 func main() {
     nPassed = 0
-    nTotal  = 30
+    nTotal  = 31
     ? "=== Test [PROD] Production Pillars ==="
 
     cTopoFile  = "tmp_test_topology.json"
@@ -439,14 +439,33 @@ func main() {
         ? "[FAIL] 29. Simple/Developer status/HTML check failed."
     }
 
-    # 30. Cleanup temp files
+    # 30. Sequential Fix-All regression: applying gate to every ImmunityTicket clears 100% of tickets
+    oAppFixAll = new MadarAegisApp("", "tmp_test_fixall.json", false)
+    oAppFixAll.seedDefaultTopology()
+    aTixStart = oAppFixAll.oM5.runSelfAudit(oAppFixAll.oM1, oAppFixAll.oM2, oAppFixAll.oM4)
+    nGuardIter = 0
+    while len(aTixStart) > 0 and nGuardIter < 10 {
+        nGuardIter++
+        oAppFixAll.oM6.handleCommand("apply gate " + aTixStart[1][:ticket_id], true)
+        aTixStart = oAppFixAll.oM5.runSelfAudit(oAppFixAll.oM1, oAppFixAll.oM2, oAppFixAll.oM4)
+    }
+    aDecWarns = oAppFixAll.oM5.verifyGatesAuthenticity(oAppFixAll)
+    if len(aTixStart) = 0 and len(aDecWarns) = 0 {
+        ? "[PASS] 30. Sequential apply gate cleared 100% of ImmunityTickets (0 remaining, 0 decorative warnings)."
+        nPassed++
+    else
+        ? "[FAIL] 30. Sequential apply gate left tickets=" + len(aTixStart) + " warns=" + len(aDecWarns)
+    }
+    if fexists("tmp_test_fixall.json") { remove("tmp_test_fixall.json") }
+
+    # 31. Cleanup temp files
     remove(cTopoFile)
     remove(cStateFile)
     if not fexists(cTopoFile) and not fexists(cStateFile) {
-        ? "[PASS] 30. Temporary test artifacts cleaned up."
+        ? "[PASS] 31. Temporary test artifacts cleaned up."
         nPassed++
     else
-        ? "[FAIL] 30. Cleanup failed."
+        ? "[FAIL] 31. Cleanup failed."
     }
 
     ? f"=== PROD Result: {nPassed}/{nTotal} Passed ==="

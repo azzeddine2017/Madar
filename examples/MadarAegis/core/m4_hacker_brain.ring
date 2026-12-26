@@ -386,8 +386,22 @@ class HackerBrain {
                     if substr(cRelLow, "render") > 0 or substr(cRelLow, "redirect") > 0 or
                        substr(cRelLow, "markdown") > 0 or substr(cRelLow, "egress") > 0 or
                        substr(cRelLow, "net_out") > 0 {
-                        bHasRenderOrOut = true
-                        cTargetOut = oEdge[:to]
+                        bHasDlpGate = false
+                        if islist(oEdge[:gates]) {
+                            for cG in oEdge[:gates] {
+                                cGUp = upper(trim("" + cG))
+                                if substr(cGUp, "DLP") > 0 or substr(cGUp, "EGRESS") > 0 or
+                                   substr(cGUp, "RFC1918") > 0 or substr(cGUp, "ALLOWLIST") > 0 or
+                                   substr(cGUp, "POLICY_LIMIT") > 0 or substr(cGUp, "STRICT_CAPABILITY") > 0 {
+                                    bHasDlpGate = true
+                                    exit
+                                }
+                            }
+                        }
+                        if not bHasDlpGate {
+                            bHasRenderOrOut = true
+                            cTargetOut = oEdge[:to]
+                        }
                     }
                 }
             }
