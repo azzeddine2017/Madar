@@ -96,7 +96,7 @@ ring2exe aegis.ring
   - `Before vs After` Shield verification (`POST /_aegis/purple`, `purple-scan` in Copilot, **Run Proof Scan** button), `LessonsStore` (`data/aegis_lessons.json`), and **SARIF v2.1.0** export (`data/aegis_purple_report.sarif`).
 
 - **Simple Guardian Mode (Default) & Developer Mode (`--dev`):**
-  - By default, `/_aegis/soc` opens in **Simple Guardian Mode** (3 calm tabs: **Protection**, **Activity & Threats**, **Assistant**) with plain-language risk descriptions, dynamic **App to Protect** configuration (`POST /_aegis/config` without restarting), and 1-click **Verify & Protect My App** + **Fix Now**.
+  - By default, `/_aegis/soc` opens in **Simple Guardian Mode** (3 calm tabs: **Protection**, **Activity & Threats**, **Assistant**) with plain-language risk descriptions, dynamic **App to Protect** configuration (`POST /_aegis/config` without restarting), **Active Protections** with 1-click **Disable** (`POST /_aegis/gates/remove`), **Trust User (False Alarm)** updating activity rows to `Allowed (Trusted)`, and 1-click **Verify & Protect My App** + **Fix Now**.
   - Pass `--dev` or toggle **Developer Mode: ON** at the bottom of the sidebar to access all 6 engineering tabs (`Overview`, `Attack Lab`, `Logs & Traps`, `Trust Map & Gates`, `Copilot Chat`, `Debug & Timing`).
 
 ## Running Tests

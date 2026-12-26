@@ -13,7 +13,7 @@ load "madar_ai.ring"
 
 func main() {
     nPassed = 0
-    nTotal  = 33
+    nTotal  = 35
     ? "=== Test [PROD] Production Pillars ==="
 
     cTopoFile  = "tmp_test_topology.json"
@@ -484,14 +484,51 @@ func main() {
     }
     if fexists("tmp_test_cleanlog.json") { remove("tmp_test_cleanlog.json") }
 
-    # 33. Cleanup temp files
+    # 33. markFalsePositive updates matching aEventLogs entries to ALLOWED_BY_ADMIN
+    oAppTrust = new MadarAegisApp("", "tmp_test_trustlog.json", false)
+    oAppTrust.seedDefaultTopology()
+    oAppTrust.processEvent("S_TRUST_UX", "/api/fetch", "http://0x7f000001/latest/meta-data/", 12.0, false, "fetch_url")
+    oAppTrust.oM6.handleCommand("false-positive S_TRUST_UX", false)
+    bUpdatedLog = false
+    for oEv in oAppTrust.aEventLogs {
+        if oEv[:session_id] = "S_TRUST_UX" and oEv[:action] = "ALLOWED_BY_ADMIN" and oEv[:trusted] = true {
+            bUpdatedLog = true
+        }
+    }
+    if bUpdatedLog {
+        ? "[PASS] 33. markFalsePositive updated matching aEventLogs to ALLOWED_BY_ADMIN & trusted=true."
+        nPassed++
+    else
+        ? "[FAIL] 33. markFalsePositive failed to update aEventLogs."
+    }
+    if fexists("tmp_test_trustlog.json") { remove("tmp_test_trustlog.json") }
+
+    # 34. removeGate disables Auth_Middleware_Gate cleanly, restores pass-through, & persists
+    oAppRem = new MadarAegisApp("", "tmp_test_remgate.json", false)
+    oAppRem.seedDefaultTopology()
+    oAppRem.oM6.recordAppliedGate("/api/sales", "Auth_Middleware_Gate")
+    oBlkSales = oAppRem.processEvent("S_NOAUTH_1", "/api/sales", "GET /api/sales", 10.0, false, "public_api", [[:has_auth, false]])
+    oAppRem.removeGate("Auth_Middleware_Gate")
+    oAppRem2 = new MadarAegisApp("", "tmp_test_remgate.json", false)
+    oAppRem2.seedDefaultTopology()
+    oAppRem2.loadPersistentState()
+    oPassSales = oAppRem2.processEvent("S_NOAUTH_2", "/api/sales", "GET /api/sales", 10.0, false, "public_api", [[:has_auth, false]])
+    if oBlkSales[:status] = 401 and not oAppRem2.oM6.hasAppliedGate("Auth_Middleware_Gate") and oPassSales[:action] != "GATE_BLOCK_AND_TRAP" {
+        ? "[PASS] 34. removeGate disabled Auth_Middleware_Gate, restored pass-through, & persisted across restart."
+        nPassed++
+    else
+        ? "[FAIL] 34. removeGate rollback failed: blk=" + oBlkSales[:status] + " pass=" + oPassSales[:action]
+    }
+    if fexists("tmp_test_remgate.json") { remove("tmp_test_remgate.json") }
+
+    # 35. Cleanup temp files
     remove(cTopoFile)
     remove(cStateFile)
     if not fexists(cTopoFile) and not fexists(cStateFile) {
-        ? "[PASS] 33. Temporary test artifacts cleaned up."
+        ? "[PASS] 35. Temporary test artifacts cleaned up."
         nPassed++
     else
-        ? "[FAIL] 33. Cleanup failed."
+        ? "[FAIL] 35. Cleanup failed."
     }
 
     ? f"=== PROD Result: {nPassed}/{nTotal} Passed ==="

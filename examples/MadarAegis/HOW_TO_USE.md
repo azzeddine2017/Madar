@@ -12,7 +12,7 @@ Simply launch `aegis.bat` (Windows) or `./aegis.sh` (Linux/macOS):
 cd examples\MadarAegis
 aegis.bat --open
 ```
-In the **Protection** tab, enter your app's address (e.g. `127.0.0.1:3000`) or click a discovered port pill, press **Start Protecting**, and click **Verify & Protect My App** to scan and fix risks in 1 click.
+In the **Protection** tab, enter your app's address (e.g. `127.0.0.1:3000`) or click a discovered port pill, press **Start Protecting**, and click **Verify & Protect My App** to scan and fix risks in 1 click. Under **Active Protections**, you can also click **Disable** on any applied gate (such as `Auth_Middleware_Gate` for local apps without login).
 
 To open directly in **Developer Mode** (all 6 engineering tabs), pass `--dev`:
 ```powershell

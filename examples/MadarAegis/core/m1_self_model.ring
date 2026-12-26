@@ -461,6 +461,23 @@ class SystemSelfModel {
         return nUpdated
     }
 
+    func removeGateFromEdges(cGateName) {
+        cUp = upper(trim(cGateName))
+        nRemoved = 0
+        for i = 1 to len(aEdges) {
+            if islist(aEdges[i][:gates]) {
+                for cG in aEdges[i][:gates] {
+                    if upper(trim("" + cG)) = cUp {
+                        aEdges[i][:gates] = ["NONE"]
+                        nRemoved++
+                        exit
+                    }
+                }
+            }
+        }
+        return nRemoved
+    }
+
     /*
     * Function: getShadowEdges
     * Description: Returns all edges with origin RUNTIME_SHADOW.

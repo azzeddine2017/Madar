@@ -21,6 +21,7 @@ class SysadminCopilot {
     aAuditLog = []
     aAppliedGates = []
     aPurpleTickets = []
+    oAppRef = NULL
     aLastTrace = []
     oSecretRegex1 = NULL
     oBearerRegex  = NULL
@@ -36,6 +37,10 @@ class SysadminCopilot {
         oSecretRegex1 = new RegEx("(?:sk-[A-Za-z0-9_-]{6,}|ghp_[A-Za-z0-9]{8,}|AKIA[0-9A-Z]{8,})", 0)
         oBearerRegex  = new RegEx("(?i)Bearer\s+eyJ[A-Za-z0-9_.-]+", 0)
         oQuotedSecReg = new RegEx('(?i)"(?:api_key|secret|password|token)"\s*:\s*"([^"]{4,})"', 0)
+    }
+
+    func setAppRef(oRef) {
+        oAppRef = oRef
     }
 
     /*
@@ -182,9 +187,13 @@ class SysadminCopilot {
         if oM2 != NULL and oM2.oMemory != NULL {
             nEpId = oM2.oMemory.storeEpisode(aPrimitives, "NONE", "FALSE_POSITIVE_BENIGN", true, cSample)
         }
+        if oAppRef != NULL {
+            oAppRef.trustSessionInLogs(cSessionId)
+        }
         aAuditLog + ["MARK_FALSE_POSITIVE", cSessionId, "AUTO_SAFE"]
         return [
             :calibrated  = true,
+            :intent      = "FALSE_POSITIVE",
             :session_id  = cSessionId,
             :episode_id  = nEpId,
             :message     = f"Closed-loop calibration complete for {cSessionId}."
@@ -227,6 +236,12 @@ class SysadminCopilot {
                 if len(aGP) >= 2 { cGate = trim(aGP[2]) }
             }
             return applyGate(cSpec, cGate, bConfirmed)
+        }
+
+        # 2.6. Remove / Disable Gate
+        if substr(cLow, "remove gate ") > 0 or substr(cLow, "disable gate ") > 0 {
+            cGName = extractLastToken(cCommand)
+            return removeGate(cGName)
         }
 
         # 3. What-If Consultation
@@ -374,6 +389,34 @@ class SysadminCopilot {
             if upper(oG[:gate]) = upper(cGateName) { return true }
         }
         return false
+    }
+
+    /*
+    * Function: removeGate
+    * Description: Removes an applied gate from aAppliedGates and [M1] edges.
+    */
+    func removeGate(cGateName) {
+        cUp = upper(trim(cGateName))
+        bRemoved = false
+        for i = len(aAppliedGates) to 1 step -1 {
+            if upper(trim(aAppliedGates[i][:gate])) = cUp {
+                del(aAppliedGates, i)
+                bRemoved = true
+            }
+        }
+        nEdges = 0
+        if oM1 != NULL {
+            nEdges = oM1.removeGateFromEdges(cGateName)
+        }
+        aAuditLog + ["REMOVE_GATE", cGateName, "ADMIN"]
+        return [
+            :allowed = true,
+            :intent  = "REMOVE_GATE",
+            :gate    = cGateName,
+            :removed = (bRemoved or nEdges > 0),
+            :edges_reset = nEdges,
+            :message = f"Disabled gate {cGateName} ({nEdges} edge(s) reset)."
+        ]
     }
 
     /*

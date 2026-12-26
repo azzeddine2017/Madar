@@ -222,7 +222,8 @@ func buildAegisStatusJSON(oApp, cUpstreamTarget = "", bDevMode = false) {
     for i = 1 to len(oApp.oM6.aAppliedGates) {
         oG = oApp.oM6.aAppliedGates[i]
         if i > 1 { cGatesJson += "," }
-        cGatesJson += '{"target":"' + escSJson(oG[:target]) + '","gate":"' + escSJson(oG[:gate]) + '"}'
+        cGLbl = translateRiskPlain(oG[:gate], oG[:target])
+        cGatesJson += '{"target":"' + escSJson(oG[:target]) + '","gate":"' + escSJson(oG[:gate]) + '","plain_label":"' + escSJson(cGLbl) + '"}'
     }
     cGatesJson += "]"
 
@@ -238,6 +239,12 @@ func buildAegisStatusJSON(oApp, cUpstreamTarget = "", bDevMode = false) {
         if oEv[:is_shadow] { cShStr = "true" }
         cHnStr = "false"
         if oEv[:is_hard_negative] { cHnStr = "true" }
+        cTrStr = "false"
+        if islist(oEv) {
+            for aP in oEv {
+                if islist(aP) and len(aP) >= 2 and aP[1] = "trusted" and aP[2] = true { cTrStr = "true"  exit }
+            }
+        }
         cLkStr = "false"
         if oEv[:actor_linked] { cLkStr = "true" }
         cOodStr = "false"
@@ -247,7 +254,7 @@ func buildAegisStatusJSON(oApp, cUpstreamTarget = "", bDevMode = false) {
         cEvJson += '{"session_id":"' + escSJson(oEv[:session_id]) + '","endpoint":"' + escSJson(oEv[:endpoint]) +
                    '","zone":"' + escSJson(oEv[:zone]) + '","score":' + oEv[:score] +
                    ',"action":"' + escSJson(oEv[:action]) + '","is_shadow":' + cShStr +
-                   ',"is_hard_negative":' + cHnStr + ',"actor_id":"' + escSJson("" + oEv[:actor_id]) +
+                   ',"is_hard_negative":' + cHnStr + ',"trusted":' + cTrStr + ',"actor_id":"' + escSJson("" + oEv[:actor_id]) +
                    '","actor_linked":' + cLkStr + ',"ood_drift":' + cOodStr + ',"crescendo":' + cCrStr +
                    ',"total_ms":' + oEv[:total_ms] +
                    ',"brief":"' + escSJson(oEv[:brief]) + '"}'

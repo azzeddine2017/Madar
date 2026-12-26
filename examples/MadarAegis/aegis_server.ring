@@ -96,6 +96,7 @@ func main() {
     oServer.route(:Get,  "/_aegis/callback",       :handleCallbackNonce)
     oServer.route(:Post, "/_aegis/purple",         :handlePurpleAudit)
     oServer.route(:Post, "/_aegis/config",         :handleConfig)
+    oServer.route(:Post, "/_aegis/gates/remove",   :handleRemoveGate)
     oServer.route(:Get,  "/favicon.ico", func {
         oServer.response().setStatus(204)
         oServer.setContent("", "text/plain")
@@ -193,6 +194,24 @@ func handleConfig() {
     if len(cUpstreamTarget) > 0 { cMode = "proxy" }
     oServer.response().setStatus(200)
     oServer.setContent('{"status":"ok","mode":"' + cMode + '","upstream_target":"' + escSJson(cUpstreamTarget) + '"}', "application/json")
+}
+
+func handleRemoveGate() {
+    if not verifyAegisSecret() { return }
+    cBody = trim(oServer.request().body())
+    aReq  = []
+    try { aReq = json_decode(cBody) catch }
+    cGate = getJsonStr(aReq, "gate", "")
+    if len(trim(cGate)) = 0 {
+        oServer.response().setStatus(400)
+        oServer.setContent('{"status":"error","message":"Missing gate parameter"}', "application/json")
+        return
+    }
+    oRes = oApp.removeGate(cGate)
+    cRemStr = "false"
+    if oRes[:removed] { cRemStr = "true" }
+    oServer.response().setStatus(200)
+    oServer.setContent('{"status":"ok","gate":"' + escSJson(cGate) + '","removed":' + cRemStr + ',"message":"' + escSJson(oRes[:message]) + '"}', "application/json")
 }
 
 func handleIngest() {
@@ -622,6 +641,8 @@ func buildWarRoomHTML() {
            '<button class="act" id="btnSimpleVerify" style="font-size:14px;padding:11px 18px;">Verify &amp; Protect My App</button>' +
            '<div id="simpleVerifyMsg" style="margin-top:10px;font-size:13px;color:var(--muted);">Click to scan your app and highlight any risks in plain language.</div>' +
            '<ul id="simpleRisks" style="margin-top:12px;padding-left:18px;"></ul></div>' +
+           '<div class="card"><h2>Active Protections</h2>' +
+           '<ul id="simpleActiveGates" style="margin-top:6px;padding-left:18px;"></ul></div>' +
            '</div>' +
            '<div class="view" id="view-s-activity">' +
            '<div class="card"><h2>Activity &amp; Threats</h2>' +
@@ -707,7 +728,7 @@ func buildWarRoomHTML() {
            'document.getElementById("btnDevMode").onclick=()=>applyModeUI(!isDevMode);' +
            'document.querySelectorAll(".navbtn[data-view]").forEach(b=>{b.onclick=()=>switchView(b.dataset.view);});' +
            'document.querySelectorAll("[data-flt]").forEach(b=>{b.onclick=()=>{curFilter=b.dataset.flt;if(lastData)renderLogs(lastData);};});' +
-           'function renderSimple(d){const b=document.getElementById("simpleBanner");const openRisks=(d.tickets||[]).length;b.className=openRisks>0?"banner warn":"banner ok";b.firstChild.textContent=openRisks>0?`Status: Action Needed (${openRisks} risk(s) found)`:"Status: Protected";document.getElementById("simpleModeBadge").textContent=d.upstream_target?`Protecting ${d.upstream_target}`:"Standalone Mode";const inp=document.getElementById("simpleTarget");if(document.activeElement!==inp&&!inp.value&&d.upstream_target)inp.value=d.upstream_target;document.getElementById("sKpiTarget").textContent=d.upstream_target||"Standalone";document.getElementById("sKpiStopped").textContent=(d.trapped_count||0)+(d.applied_gates_count||0);document.getElementById("sKpiRisks").textContent=openRisks;const pp=document.getElementById("portPills");clr(pp);(d.discovered_ports||[]).forEach(pt=>{const btn=document.createElement("button");btn.className="act chip";btn.textContent=pt;btn.onclick=()=>{inp.value=pt;};pp.appendChild(btn);});const sr=document.getElementById("simpleRisks");clr(sr);(d.tickets||[]).forEach(t=>{const li=document.createElement("li");li.style.marginBottom="8px";const sp=document.createElement("span");sp.textContent=(t.plain_summary||t.missing_gate)+" ";const fx=document.createElement("button");fx.className="act";fx.textContent="Fix Now";fx.onclick=()=>{if(confirm(`Apply protection: ${t.plain_summary||t.missing_gate}?`))runChat(`apply gate ${t.id}`,true);};li.appendChild(sp);li.appendChild(fx);sr.appendChild(li);});if(sr.children.length===0){const li=document.createElement("li");li.textContent="No open risks detected. Your app is protected.";sr.appendChild(li);}const sab=document.getElementById("simpleActBody");clr(sab);(d.event_logs||[]).slice(-20).reverse().forEach(ev=>{const tr=document.createElement("tr");const actTxt=ev.is_shadow?"Trapped in Honeypot":(ev.zone==="RED"?"Blocked":"Allowed");const what=ev.brief||`${ev.endpoint} (${ev.zone})`;[Number(ev.total_ms).toFixed(1)+"ms",ev.session_id,what,actTxt].forEach(v=>{const td=document.createElement("td");td.textContent=v;tr.appendChild(td);});const tdBtn=document.createElement("td");if(ev.is_shadow||ev.zone==="ORANGE"||ev.zone==="RED"){const bfp=document.createElement("button");bfp.className="act sec";bfp.textContent="Trust User (False Alarm)";bfp.onclick=()=>runChat(`false-positive ${ev.session_id}`,false);tdBtn.appendChild(bfp);}tr.appendChild(tdBtn);sab.appendChild(tr);});}' +
+           'function renderSimple(d){const b=document.getElementById("simpleBanner");const openRisks=(d.tickets||[]).length;b.className=openRisks>0?"banner warn":"banner ok";b.firstChild.textContent=openRisks>0?`Status: Action Needed (${openRisks} risk(s) found)`:"Status: Protected";document.getElementById("simpleModeBadge").textContent=d.upstream_target?`Protecting ${d.upstream_target}`:"Standalone Mode";const inp=document.getElementById("simpleTarget");if(document.activeElement!==inp&&!inp.value&&d.upstream_target)inp.value=d.upstream_target;document.getElementById("sKpiTarget").textContent=d.upstream_target||"Standalone";document.getElementById("sKpiStopped").textContent=(d.trapped_count||0)+(d.applied_gates_count||0);document.getElementById("sKpiRisks").textContent=openRisks;const pp=document.getElementById("portPills");clr(pp);(d.discovered_ports||[]).forEach(pt=>{const btn=document.createElement("button");btn.className="act chip";btn.textContent=pt;btn.onclick=()=>{inp.value=pt;};pp.appendChild(btn);});const sr=document.getElementById("simpleRisks");clr(sr);(d.tickets||[]).forEach(t=>{const li=document.createElement("li");li.style.marginBottom="8px";const sp=document.createElement("span");sp.textContent=(t.plain_summary||t.missing_gate)+" ";const fx=document.createElement("button");fx.className="act";fx.textContent="Fix Now";fx.onclick=()=>{if(confirm(`Apply protection: ${t.plain_summary||t.missing_gate}?`))runChat(`apply gate ${t.id}`,true);};li.appendChild(sp);li.appendChild(fx);sr.appendChild(li);});if(sr.children.length===0){const li=document.createElement("li");li.textContent="No open risks detected. Your app is protected.";sr.appendChild(li);}const sag=document.getElementById("simpleActiveGates");clr(sag);(d.applied_gates||[]).forEach(g=>{const li=document.createElement("li");li.style.marginBottom="8px";const sp=document.createElement("span");let txt=`${g.gate}: ${g.plain_label||"Active"} `;if(g.gate==="Auth_Middleware_Gate")txt+="(Requires Authorization/Cookie on sensitive APIs; disable if your local app has no login yet) ";sp.textContent=txt;const db=document.createElement("button");db.className="act warn";db.textContent="Disable";db.onclick=async()=>{await api("/_aegis/gates/remove","POST",{gate:g.gate});refresh(true);};li.appendChild(sp);li.appendChild(db);sag.appendChild(li);});if(sag.children.length===0){const li=document.createElement("li");li.textContent="No active custom gates yet.";sag.appendChild(li);}const sab=document.getElementById("simpleActBody");clr(sab);(d.event_logs||[]).slice(-20).reverse().forEach(ev=>{const tr=document.createElement("tr");const isTrusted=ev.trusted||ev.action==="ALLOWED_BY_ADMIN";const actTxt=isTrusted?"Allowed (Trusted)":(ev.is_shadow?"Trapped in Honeypot":(ev.zone==="RED"?"Blocked":"Allowed"));const what=ev.brief||`${ev.endpoint} (${ev.zone})`;[Number(ev.total_ms).toFixed(1)+"ms",ev.session_id,what,actTxt].forEach(v=>{const td=document.createElement("td");td.textContent=v;tr.appendChild(td);});const tdBtn=document.createElement("td");if(!isTrusted&&(ev.is_shadow||ev.zone==="ORANGE"||ev.zone==="RED")){const bfp=document.createElement("button");bfp.className="act sec";bfp.textContent="Trust User (False Alarm)";bfp.onclick=()=>runChat(`false-positive ${ev.session_id}`,false);tdBtn.appendChild(bfp);}tr.appendChild(tdBtn);sab.appendChild(tr);});}' +
            'function renderLogs(d){const tb=document.getElementById("logBody");clr(tb);(d.event_logs||[]).slice().reverse().forEach(ev=>{if(curFilter==="critical"&&ev.zone!=="ORANGE"&&ev.zone!=="RED")return;if(curFilter==="shadow"&&!ev.is_shadow)return;if(curFilter==="hn"&&!ev.is_hard_negative)return;const tr=document.createElement("tr");const flags=[];if(ev.actor_linked&&ev.actor_id)flags.push(ev.actor_id);if(ev.ood_drift)flags.push("OOD");if(ev.crescendo)flags.push("CRESCENDO");const sessLbl=flags.length?`${ev.session_id} [${flags.join(",")}]`:ev.session_id;[sessLbl,ev.endpoint,`${ev.zone} (${Number(ev.score).toFixed(2)})`,ev.action,`${Number(ev.total_ms).toFixed(2)}ms`,ev.brief||"-"].forEach(v=>{const td=document.createElement("td");td.textContent=v;tr.appendChild(td);});tb.appendChild(tr);});}' +
            'async function refresh(force=false){if(bBusy&&!force)return;try{const d=await api("/_aegis/status");lastData=d;' +
            'if(!devInitApplied){devInitApplied=true;applyModeUI(!!d.dev_mode);}' +

@@ -44,6 +44,7 @@ class MadarAegisApp {
         oM4 = new HackerBrain(cLlmPath)
         oM5 = new DeceptionEngine()
         oM6 = new SysadminCopilot(ref(oM1), ref(oM2), ref(oM3), ref(oM4), ref(oM5))
+        oM6.setAppRef(ref(self))
         oProber   = new ProofBasedProber(["127.0.0.1:3000", "127.0.0.1:8095"])
         oDiscover = new TopologyAutoDiscover()
         oPersist  = new AegisPersistence(cStatePath)
@@ -77,6 +78,24 @@ class MadarAegisApp {
 
     func savePersistentState() {
         return oPersist.saveState(oM1, oM2, oM3, oM6)
+    }
+
+    func removeGate(cGateName) {
+        oRes = oM6.removeGate(cGateName)
+        savePersistentState()
+        return oRes
+    }
+
+    func trustSessionInLogs(cSessionId) {
+        for i = 1 to len(aEventLogs) {
+            if aEventLogs[i][:session_id] = cSessionId {
+                aEventLogs[i][:action]    = "ALLOWED_BY_ADMIN"
+                aEventLogs[i][:is_shadow] = false
+                aEventLogs[i][:trusted]   = true
+                aEventLogs[i][:zone]      = "GREEN"
+            }
+        }
+        return true
     }
 
     func loadPersistentState() {
@@ -350,6 +369,7 @@ class MadarAegisApp {
                 :action           = cAction,
                 :is_shadow        = bShadow,
                 :is_hard_negative = bHN,
+                :trusted          = false,
                 :total_ms         = nTotMs,
                 :brief            = cBrief,
                 :actor_id         = cActorId,
