@@ -20,6 +20,7 @@ class SysadminCopilot {
 
     aAuditLog = []
     aAppliedGates = []
+    aPurpleTickets = []
     aLastTrace = []
     oSecretRegex1 = NULL
     oBearerRegex  = NULL
@@ -353,6 +354,11 @@ class SysadminCopilot {
     * Description: Records an active enforced gate in memory.
     */
     func recordAppliedGate(cTarget, cGateName) {
+        for i = len(aPurpleTickets) to 1 step -1 {
+            if upper(aPurpleTickets[i][:missing_m1_gate]) = upper(cGateName) or aPurpleTickets[i][:target] = cTarget {
+                del(aPurpleTickets, i)
+            }
+        }
         for oG in aAppliedGates {
             if oG[:target] = cTarget and oG[:gate] = cGateName { return }
         }
@@ -384,14 +390,25 @@ class SysadminCopilot {
         cTarget = trim(cTargetOrTicket)
         cGate   = trim(cGateName)
 
-        # Resolve ImmunityTicket ID (e.g. IMM-1)
+        # Resolve ImmunityTicket ID (e.g. IMM-1 or IMM-P1)
         if left(upper(cTarget), 4) = "IMM-" and oM5 != NULL and oM1 != NULL and oM2 != NULL and oM4 != NULL {
-            aTickets = oM5.runSelfAudit(oM1, oM2, oM4)
-            for oT in aTickets {
-                if upper(oT[:ticket_id]) = upper(cTarget) {
-                    cTarget = oT[:target]
-                    if len(cGate) = 0 { cGate = oT[:missing_m1_gate] }
+            bMatched = false
+            for oPT in aPurpleTickets {
+                if upper(oPT[:ticket_id]) = upper(cTarget) {
+                    cTarget  = oPT[:target]
+                    if len(cGate) = 0 { cGate = oPT[:missing_m1_gate] }
+                    bMatched = true
                     exit
+                }
+            }
+            if not bMatched {
+                aTickets = oM5.runSelfAudit(oM1, oM2, oM4)
+                for oT in aTickets {
+                    if upper(oT[:ticket_id]) = upper(cTarget) {
+                        cTarget = oT[:target]
+                        if len(cGate) = 0 { cGate = oT[:missing_m1_gate] }
+                        exit
+                    }
                 }
             }
         }
@@ -406,7 +423,7 @@ class SysadminCopilot {
         nRemaining = -1
         if oM5 != NULL and oM1 != NULL and oM2 != NULL and oM4 != NULL {
             aAfter = oM5.runSelfAudit(oM1, oM2, oM4)
-            nRemaining = len(aAfter)
+            nRemaining = len(aAfter) + len(aPurpleTickets)
         }
 
         return [

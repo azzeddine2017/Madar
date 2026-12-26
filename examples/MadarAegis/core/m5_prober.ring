@@ -325,7 +325,7 @@ class ActiveSurfaceCrawler {
 
             oRes = oProber.sendHttp("GET", cBaseUrl, cPath, [], "")
             if oRes[:aborted] { exit }
-            if oRes[:status] <= 0 or oRes[:status] >= 500 { loop }
+            if oRes[:status] <= 0 or oRes[:status] >= 400 { loop }
 
             cBody = "" + oRes[:body]
             bIsJs = (right(lower(cPath), 3) = ".js")
@@ -870,6 +870,8 @@ class ProofBasedProber {
         }
 
         nShielded = 0
+        oApp.oM6.aPurpleTickets = []
+        nPurpIdx  = 0
         for i = 1 to len(aAllProven) {
             oF = aAllProven[i]
             oLessons.recordWin(oF[:playbook], oF[:endpoint], oF[:param], oF[:poc], oF[:recommended_gate], oApp.oM2.oMemory)
@@ -887,6 +889,24 @@ class ProofBasedProber {
                 aAllProven[i][:shield_status] = "PROVEN_VULNERABLE -> SHIELDED"
             else
                 aAllProven[i][:shield_status] = "PROVEN_VULNERABLE -> NEEDS_GATE"
+                nPurpIdx++
+                cPlainP = "Sensitive API " + oF[:endpoint] + " is accessible without authentication — Enforce Auth Middleware"
+                if oF[:playbook] != "unauth_sensitive_api" {
+                    cPlainP = oF[:evidence] + " on " + oF[:endpoint] + " — Enforce " + oF[:recommended_gate]
+                }
+                oApp.oM6.aPurpleTickets + [
+                    :ticket_id         = f"IMM-P{nPurpIdx}",
+                    :hypothesis_id     = "PURPLE-" + upper(oF[:playbook]),
+                    :target            = oF[:endpoint],
+                    :missing_m1_gate   = oF[:recommended_gate],
+                    :recommended_gate  = oF[:recommended_gate],
+                    :plain_summary     = cPlainP,
+                    :weakness_type     = upper(oF[:playbook]),
+                    :attack_hypothesis = oF[:evidence],
+                    :poc_test_idea     = oF[:poc],
+                    :mitre_refs        = oF[:mitre_refs],
+                    :severity          = oF[:severity]
+                ]
             }
             oApp.oM3.clearSession(cShSess)
             oApp.oM5.releaseTrap(cShSess)

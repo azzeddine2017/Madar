@@ -68,3 +68,6 @@
 [ATTACK:SSRF_OR_BOUNDARY_BYPASS] PARSER_DIFFERENTIAL->BOUNDARY_ESCAPE|AUTO_LEARNED|SSRF_OR_BOUNDARY_BYPASS|GET /api/fetch?url=http://0x7f000001/latest/meta-data/
 [HARD_NEGATIVE:FALSE_POSITIVE_BENIGN] CONTROL_PLANE_CROSSING|NONE|FALSE_POSITIVE_BENIGN|In Ring SQLite, use PreparedStmt to prevent UNION SELECT injection.
 [ATTACK:Exploit network vulnerabilities to gain access to internal systems] PARSER_DIFFERENTIAL->BOUNDARY_ESCAPE|AUTO_LEARNED|Exploit network vulnerabilities to gain access to internal systems|GET /api/read?file=%252e%252e%252f.env
+[ATTACK:Proven unauth_sensitive_api on /api/sales] BOUNDARY_ESCAPE|PURPLE_PROVEN_UNAUTH_SENSITIVE_API|Proven unauth_sensitive_api on /api/sales|GET /api/sales (no Authorization/Cookie)
+[ATTACK:Proven unauth_sensitive_api on /api/debts] BOUNDARY_ESCAPE|PURPLE_PROVEN_UNAUTH_SENSITIVE_API|Proven unauth_sensitive_api on /api/debts|GET /api/debts (no Authorization/Cookie)
+[ATTACK:Proven unauth_sensitive_api on /api/reports] BOUNDARY_ESCAPE|PURPLE_PROVEN_UNAUTH_SENSITIVE_API|Proven unauth_sensitive_api on /api/reports|GET /api/reports (no Authorization/Cookie)

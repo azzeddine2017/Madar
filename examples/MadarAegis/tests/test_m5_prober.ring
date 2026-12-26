@@ -148,22 +148,31 @@ func main() {
         ? "[FAIL] 11. proveUnauthSensitiveAPI failed."
     }
 
-    # 12. Merging live [M3]-observed endpoints + Before-vs-After shield with Auth_Middleware_Gate
+    # 12. Merging live [M3]-observed endpoints + unshielded NEEDS_GATE -> Fix Now -> 401 + 3/3 shielded
     oAppSpa = new MadarAegisApp("", "tmp_spa_state.json", false)
     oAppSpa.seedDefaultTopology()
     oAppSpa.oM3.observeEvent("S_SPA_OBS", "/api/reports", "GET /api/reports", 10.0, false, [], false, oAppSpa.oM1, "public_api")
-    oAppSpa.oM6.recordAppliedGate("api", "Auth_Middleware_Gate")
     oAppSpa.oProber = oProberJs
-    oSpaPurp = oProberJs.runPurpleVerification(oAppSpa, "http://127.0.0.1:3000", [], "tmp_spa_report.sarif")
+    oSpaBefore = oProberJs.runPurpleVerification(oAppSpa, "http://127.0.0.1:3000", [], "tmp_spa_report.sarif")
+    nBeforeUnshielded = len(oAppSpa.oM6.aPurpleTickets)
     bFoundReports = false
-    for oF in oSpaPurp[:findings] {
+    for oF in oSpaBefore[:findings] {
         if oF[:endpoint] = "/api/reports" { bFoundReports = true }
     }
-    if bFoundReports and oSpaPurp[:proven_count] >= 3 and oSpaPurp[:shielded_count] >= 3 {
-        ? "[PASS] 12. Merged [M3] /api/reports & verified Before-vs-After Shield (" + oSpaPurp[:shielded_count] + "/" + oSpaPurp[:proven_count] + " shielded)."
+    # Apply Fix Now (Auth_Middleware_Gate) via IMM-P1
+    if nBeforeUnshielded > 0 {
+        oAppSpa.oM6.handleCommand("apply gate " + oAppSpa.oM6.aPurpleTickets[1][:ticket_id], true)
+    }
+    oBlk401    = oAppSpa.processEvent("S_BLK_1", "/api/debts", "GET /api/debts", 10.0, false, "public_api", [[:has_auth, false]])
+    oSpaAfter  = oProberJs.runPurpleVerification(oAppSpa, "http://127.0.0.1:3000", [], "tmp_spa_report.sarif")
+    if bFoundReports and nBeforeUnshielded >= 3 and
+       oBlk401[:status] = 401 and oBlk401[:action] = "GATE_BLOCK_AND_TRAP" and
+       oSpaAfter[:proven_count] >= 3 and oSpaAfter[:shielded_count] = oSpaAfter[:proven_count] and
+       len(oAppSpa.oM6.aPurpleTickets) = 0 {
+        ? "[PASS] 12. Merged [M3] /api/reports, surfaced NEEDS_GATE tickets, Fix Now blocked 401, & verified " + oSpaAfter[:shielded_count] + "/" + oSpaAfter[:proven_count] + " shielded."
         nPassed++
     else
-        ? "[FAIL] 12. M3 merge / SPA Before-vs-After failed: reports=" + bFoundReports + " proven=" + oSpaPurp[:proven_count] + " shielded=" + oSpaPurp[:shielded_count]
+        ? "[FAIL] 12. SPA Before->Fix->After failed: unshielded=" + nBeforeUnshielded + " blk=" + oBlk401[:status] + " after=" + oSpaAfter[:shielded_count] + "/" + oSpaAfter[:proven_count]
     }
     if fexists("tmp_lessons_js.json") { remove("tmp_lessons_js.json") }
     if fexists("tmp_spa_state.json") { remove("tmp_spa_state.json") }

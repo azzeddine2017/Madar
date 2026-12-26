@@ -13,7 +13,7 @@ load "madar_ai.ring"
 
 func main() {
     nPassed = 0
-    nTotal  = 31
+    nTotal  = 32
     ? "=== Test [PROD] Production Pillars ==="
 
     cTopoFile  = "tmp_test_topology.json"
@@ -458,14 +458,25 @@ func main() {
     }
     if fexists("tmp_test_fixall.json") { remove("tmp_test_fixall.json") }
 
-    # 31. Cleanup temp files
+    # 31. observeRuntimeTraffic strips ?query & quotes from M1 node names
+    oDiscSan = new TopologyAutoDiscover()
+    oM1San   = new SystemSelfModel()
+    oDiscSan.observeRuntimeTraffic(oM1San, "public_api", '/api/agent?q=1"', "PROXY_GET")
+    if oM1San.getNode("/api/agent") != NULL and oM1San.getNode('/api/agent?q=1"') = NULL {
+        ? "[PASS] 31. observeRuntimeTraffic stripped ?query & quotes from [M1] node."
+        nPassed++
+    else
+        ? "[FAIL] 31. observeRuntimeTraffic sanitization failed."
+    }
+
+    # 32. Cleanup temp files
     remove(cTopoFile)
     remove(cStateFile)
     if not fexists(cTopoFile) and not fexists(cStateFile) {
-        ? "[PASS] 31. Temporary test artifacts cleaned up."
+        ? "[PASS] 32. Temporary test artifacts cleaned up."
         nPassed++
     else
-        ? "[FAIL] 31. Cleanup failed."
+        ? "[FAIL] 32. Cleanup failed."
     }
 
     ? f"=== PROD Result: {nPassed}/{nTotal} Passed ==="

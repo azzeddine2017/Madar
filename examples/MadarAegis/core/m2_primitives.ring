@@ -793,7 +793,7 @@ class AttackPrimitives {
     func hasContextFlag(aContext, cFlag) {
         if not islist(aContext) { return false }
         for item in aContext {
-            if lower(item) = lower(cFlag) { return true }
+            if isstring(item) and lower(item) = lower(cFlag) { return true }
         }
         return false
     }

@@ -127,10 +127,27 @@ class MadarAegisApp {
             cEnforcedGate = "Egress_DLP_Allowlist_Gate"
         elseif oM6.hasAppliedGate("Strict_Capability_Gate") and len(aPrims) > 0
             cEnforcedGate = "Strict_Capability_Gate"
-        elseif oM6.hasAppliedGate("Auth_Middleware_Gate") and substr(lower(cPayload), "no authorization") > 0
+        elseif oM6.hasAppliedGate("Auth_Middleware_Gate") and isSensitiveApiPath(cEndpoint) and not hasAuthInContext(cPayload, aContext)
             cEnforcedGate = "Auth_Middleware_Gate"
         }
         if len(cEnforcedGate) > 0 {
+            if cEnforcedGate = "Auth_Middleware_Gate" {
+                nTotMs  = (nanotime() - nTStart) / 1000000.0
+                cGateBrief = f"[GATE ENFORCED] Auth_Middleware_Gate blocked unauthenticated request to {cEndpoint}"
+                recordEventAndDebug("EVENT", cSessionId, cEndpoint, "RED", 0.99, "GATE_BLOCK_AND_TRAP", false, false, nM2Ms, 0.0, 0.0, nTotMs, "APPLIED_GATE", "", "", "", "", 0.0, cGateBrief)
+                return [
+                    :zone       = "RED",
+                    :score      = 0.99,
+                    :status     = 401,
+                    :action     = "GATE_BLOCK_AND_TRAP",
+                    :primitives = aPrims,
+                    :radar      = NULL,
+                    :brain      = NULL,
+                    :shadow     = [:status = 401, :is_shadow = false, :content_type = "application/json", :body = '{"status":"blocked","reason":"AUTH_REQUIRED","gate":"Auth_Middleware_Gate"}'],
+                    :brief      = cGateBrief,
+                    :timing     = [:m2_ms = nM2Ms, :m3_ms = 0.0, :m4_ms = 0.0, :total_ms = nTotMs]
+                ]
+            }
             oShadow = oM5.respondInShadow(cSessionId, cEndpoint, cPayload)
             nTotMs  = (nanotime() - nTStart) / 1000000.0
             cGateBrief = f"[GATE ENFORCED] {cEnforcedGate} blocked request on {cSessionId}"
@@ -406,6 +423,31 @@ class MadarAegisApp {
     */
     func listContainsStr(aList, cVal) {
         for x in aList { if x = cVal { return true } }
+        return false
+    }
+
+    func isSensitiveApiPath(cPath) {
+        cLow = lower(trim("" + cPath))
+        aSens = ["/sales", "/debts", "/reports", "/users", "/orders", "/admin", "/export", "/config", "/accounts", "/invoices"]
+        for cS in aSens {
+            if substr(cLow, cS) > 0 { return true }
+        }
+        return false
+    }
+
+    func hasAuthInContext(cPayload, aContext) {
+        if islist(aContext) {
+            for item in aContext {
+                if isstring(item) and upper(item) = "HAS_AUTH" { return true }
+                if islist(item) and len(item) >= 2 and lower("" + item[1]) = "has_auth" and item[2] = true {
+                    return true
+                }
+            }
+        }
+        cLow = lower("" + cPayload)
+        if substr(cLow, "authorization:") > 0 or substr(cLow, "x-api-key:") > 0 {
+            return true
+        }
         return false
     }
 

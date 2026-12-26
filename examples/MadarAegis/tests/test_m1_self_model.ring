@@ -8,7 +8,7 @@ load "../core/m1_self_model.ring"
 
 func main() {
     nPassed = 0
-    nTotal  = 7
+    nTotal  = 8
     ? "=== Test [M1] SystemSelfModel ==="
 
     oM1 = new SystemSelfModel()
@@ -91,6 +91,17 @@ func main() {
         nPassed++
     else
         ? "[FAIL] 7. Intent-Capability Contract violation test failed."
+    }
+
+    # 8. addEdge deduplication on repeated crawls
+    nEdgesPre = len(oM1.aEdges)
+    oM1.addEdge("ingress", "ep_api", "CRAWLED_GET", ["NONE"], "CRAWLED")
+    oM1.addEdge("ingress", "ep_api", "CRAWLED_GET", ["NONE"], "CRAWLED")
+    if len(oM1.aEdges) = nEdgesPre + 1 {
+        ? "[PASS] 8. addEdge deduplicated repeated (from, to, relation) edges."
+        nPassed++
+    else
+        ? "[FAIL] 8. addEdge created duplicate edges."
     }
 
     ? f"=== M1 Result: {nPassed}/{nTotal} Passed ==="

@@ -144,6 +144,13 @@ func extractDiscoveredPorts(oApp) {
 */
 func buildAegisStatusJSON(oApp, cUpstreamTarget = "", bDevMode = false) {
     aTickets = oApp.oM5.runSelfAudit(oApp.oM1, oApp.oM2, oApp.oM4)
+    if islist(oApp.oM6.aPurpleTickets) {
+        for oPT in oApp.oM6.aPurpleTickets {
+            if not oApp.oM6.hasAppliedGate(oPT[:missing_m1_gate]) {
+                aTickets + oPT
+            }
+        }
+    }
 
     # Nodes JSON
     cNodesJson = "["
@@ -170,7 +177,13 @@ func buildAegisStatusJSON(oApp, cUpstreamTarget = "", bDevMode = false) {
     for i = 1 to len(aTickets) {
         oT = aTickets[i]
         if i > 1 { cTicketsJson += "," }
-        cPlain = translateRiskPlain(oT[:missing_m1_gate], oT[:target])
+        cPlain = ""
+        if islist(oT) {
+            for aP in oT {
+                if islist(aP) and len(aP) >= 2 and aP[1] = "plain_summary" { cPlain = "" + aP[2]  exit }
+            }
+        }
+        if len(cPlain) = 0 { cPlain = translateRiskPlain(oT[:missing_m1_gate], oT[:target]) }
         cTicketsJson += '{"id":"' + escSJson(oT[:ticket_id]) +
                         '","severity":"' + escSJson(oT[:severity]) +
                         '","target":"' + escSJson(oT[:target]) +

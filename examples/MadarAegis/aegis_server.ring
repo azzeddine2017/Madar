@@ -484,8 +484,9 @@ func handleProxyCommon(cMethod, cPayload) {
         oApp.oDiscover.observeRuntimeTraffic(oApp.oM1, "public_api", cTargetNode, "PROXY_" + cMethod)
     }
 
+    bHasReqAuth = oReq.has_header("Authorization") or oReq.has_header("Cookie") or oReq.has_header("X-Api-Key")
     cInspectPay = cMethod + " " + cFullUri + " " + cPayload
-    oRes = oApp.processEvent(cSess, cPath, cInspectPay, 10.0, false, cTargetNode, [], cActorHint)
+    oRes = oApp.processEvent(cSess, cPath, cInspectPay, 10.0, false, cTargetNode, [[:has_auth, bHasReqAuth]], cActorHint)
 
     # Bounded AdaptiveTarpit delay (<= 1500ms) for noisy/hostile sessions
     if oRes[:zone] != "GREEN" {

@@ -64,12 +64,23 @@ class SystemSelfModel {
                 aGates = [aGates]
             }
         }
+        cUpOrig = upper(cOrigin)
+        cUpRel  = upper(trim(cRelation))
+        for i = 1 to len(aEdges) {
+            if aEdges[i][:from] = cFrom and aEdges[i][:to] = cTo and upper(trim(aEdges[i][:relation])) = cUpRel {
+                if len(aGates) > 0 and isWeakGate(aEdges[i][:gates]) {
+                    aEdges[i][:gates] = aGates
+                }
+                if cUpOrig = "STATIC" { aEdges[i][:origin] = "STATIC" }
+                return true
+            }
+        }
         aEdge = [
             :from     = cFrom,
             :to       = cTo,
             :relation = cRelation,
             :gates    = aGates,
-            :origin   = upper(cOrigin)
+            :origin   = cUpOrig
         ]
         aEdges + aEdge
         return true

@@ -285,13 +285,25 @@ class TopologyAutoDiscover {
     *              undocumented edges are flagged as RUNTIME_SHADOW.
     */
     func observeRuntimeTraffic(oM1, cFrom, cTo, cRelation = "RUNTIME_HTTP") {
-        if oM1.getNode(cFrom) = NULL {
-            oM1.addNode(cFrom, "SOURCE", 0, "LOW", "Runtime-observed source")
+        cCleanFrom = sanitizeNodePath(cFrom)
+        cCleanTo   = sanitizeNodePath(cTo)
+        if len(cCleanTo) = 0 { cCleanTo = "public_api" }
+        if oM1.getNode(cCleanFrom) = NULL {
+            oM1.addNode(cCleanFrom, "SOURCE", 0, "LOW", "Runtime-observed source")
         }
-        if oM1.getNode(cTo) = NULL {
-            oM1.addNode(cTo, "COMPONENT", 1, "MEDIUM", "Runtime-observed endpoint")
+        if oM1.getNode(cCleanTo) = NULL {
+            oM1.addNode(cCleanTo, "COMPONENT", 1, "MEDIUM", "Runtime-observed endpoint")
         }
-        return oM1.recordRuntimeEdge(cFrom, cTo, cRelation)
+        return oM1.recordRuntimeEdge(cCleanFrom, cCleanTo, cRelation)
+    }
+
+    func sanitizeNodePath(cRaw) {
+        cOut = trim("" + cRaw)
+        nQ = substr(cOut, "?")
+        if nQ > 0 { cOut = left(cOut, nQ - 1) }
+        cOut = substr(cOut, '"', "")
+        cOut = substr(cOut, "'", "")
+        return trim(cOut)
     }
 
     private
