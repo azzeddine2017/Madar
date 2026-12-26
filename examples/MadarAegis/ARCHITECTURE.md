@@ -40,3 +40,7 @@ flowchart LR
 - **`[M1]` Intent-Capability Contracts:** `setIntentContract` / `checkIntentViolations` audit static and `RUNTIME_SHADOW` edges against allowed relations and forbidden targets, emitting `INTENT_VIOLATION` (`CRITICAL`).
 - **`[M5]` Gate Authenticity Audit:** `verifyGatesAuthenticity(oApp)` probes declared strong gates against `oApp.processEvent()` in an isolated session and flags un-enforced labels as `DECORATIVE_GATE_WARNING`.
 - **`[M2]`/`[M6]` Memory Manager & Campaign Viewer:** `listEpisodes`, `promoteToHardNegative`, `deleteEpisode`, and `getCampaignStories()` power `/_aegis/memory*` endpoints and the `Logs & Traps` campaign narrative card.
+
+## Proof-Based Purple-Team Attacker (`core/m5_prober.ring` + `playbooks/`)
+- **`ScopeGuard` & `PlaybookRegistry`:** Enforces `aAllowedHosts`, destructive-method blocks, request caps, and `429`/`5xx` circuit-breaking while matching 6 compact JSON playbooks (`ssrf`, `path_traversal`, `idor`, `sqli_timing`, `xss_reflect`, `prompt_injection`).
+- **`ActiveSurfaceCrawler` & Proof Oracles:** Crawls scoped targets into `[M1]`, requires deterministic proof (SSRF callback nonce, IDOR canary leak, unencoded XSS without CSP, 200 structural traversal marker, repeatable SQLi timing delta), replays proven PoCs through `MadarAegisApp` (`Before -> After`), vaccinates `MadarVectorDB`, and exports **SARIF v2.1.0**.

@@ -324,6 +324,15 @@ class SysadminCopilot {
             }
         }
 
+        # 10. Purple-Team Proof Scan
+        if substr(cLow, "purple-scan") > 0 or substr(cLow, "purple") > 0 {
+            return [
+                :allowed = true,
+                :intent  = "PURPLE_SCAN",
+                :message = "Purple-Team Proof Scan ready. Use POST /_aegis/purple or click 'Run Proof Scan (Purple Audit)' in Trust Map & Gates."
+            ]
+        }
+
         # 9. Free-Form Q&A for mentioned S_* sessions or M1 nodes
         if cLow != "help" and cLow != "?" {
             oFreeRes = handleFreeFormQuery(cCommand)

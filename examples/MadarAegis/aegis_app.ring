@@ -10,6 +10,7 @@ load "core/m2_primitives.ring"
 load "core/m3_radar.ring"
 load "core/m4_hacker_brain.ring"
 load "core/m5_deception.ring"
+load "core/m5_prober.ring"
 load "core/m6_copilot.ring"
 load "core/m1_autodiscover.ring"
 load "core/aegis_persistence.ring"
@@ -22,6 +23,7 @@ class MadarAegisApp {
     oM4 = NULL
     oM5 = NULL
     oM6 = NULL
+    oProber   = NULL
     oDiscover = NULL
     oPersist  = NULL
 
@@ -42,6 +44,7 @@ class MadarAegisApp {
         oM4 = new HackerBrain(cLlmPath)
         oM5 = new DeceptionEngine()
         oM6 = new SysadminCopilot(ref(oM1), ref(oM2), ref(oM3), ref(oM4), ref(oM5))
+        oProber   = new ProofBasedProber(["127.0.0.1:3000", "127.0.0.1:8095"])
         oDiscover = new TopologyAutoDiscover()
         oPersist  = new AegisPersistence(cStatePath)
         aBriefings        = []

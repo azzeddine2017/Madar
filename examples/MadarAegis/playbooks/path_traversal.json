@@ -1,0 +1,12 @@
+{
+  "id": "path_traversal",
+  "name": "Path Traversal Structural Proof",
+  "primitive": "BOUNDARY_ESCAPE",
+  "mitre": ["T1083 (File & Directory Discovery)", "T1190 (Exploit Public-Facing App)"],
+  "param_hints": ["file", "path", "doc", "template", "page"],
+  "endpoint_hints": ["/read", "/file", "/download", "/template"],
+  "payloads": ["../../../../etc/passwd", "%252e%252e%252f.env"],
+  "oracle": "STRUCTURAL_MARKERS",
+  "markers": ["root:x:0:0:", "CANARY_FILE_", "DB_PASSWORD="],
+  "recommended_gate": "Canonical_Path_Allowlist_Gate"
+}

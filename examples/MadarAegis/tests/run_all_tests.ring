@@ -11,6 +11,7 @@ func main() {
         "test_m3_radar.ring",
         "test_m4_brain.ring",
         "test_m5_deception.ring",
+        "test_m5_prober.ring",
         "test_m6_copilot.ring",
         "test_e2e_wargame.ring",
         "test_production_pillars.ring"

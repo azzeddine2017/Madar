@@ -89,6 +89,12 @@ ring2exe aegis.ring
   - **Memory & Hard-Negative Manager (`[M6]`):** `GET /_aegis/memory`, `POST /_aegis/memory/promote`, `/delete`, and `/prune` (plus UI table in `Trust Map & Gates`) let admins promote, delete, or prune episodes.
   - **Cross-Session Campaign Story Viewer (`[M6]`):** `BehavioralRadar.getCampaignStories()` aggregates rotated sessions sharing an `ActorId` into unified campaign narratives in `Logs & Traps` and Copilot Q&A (`campaigns` / `الحملات` / `ACT_*`).
 
+- **Proof-Based Purple-Team Attacker (`core/m5_prober.ring` + `playbooks/`):**
+  - `ScopeGuard` firewall (strict `aAllowedHosts`, blocks `DELETE`/`/delete`/`/drop`/`/destroy`, halts on `429` or `>= 3` consecutive `5xx`).
+  - `ActiveSurfaceCrawler` discovers `/`, `/robots.txt`, `/openapi.json`, `<a href>`, `<form action>`, `<input name>`, and query params into `[M1]`.
+  - Deterministic Proof Oracles (`PROVEN` vs `UNPROVEN`): SSRF Callback Nonce (`GET /_aegis/callback/:nonce`), Dual-Account IDOR (`token_a` vs `token_b`), Reflected XSS (`<aegis_xss_NONCE>` in `text/html` without CSP), Path Traversal structural markers, Timing SQLi repeatable delta, and Indirect Prompt Injection.
+  - `Before vs After` Shield verification (`POST /_aegis/purple`, `purple-scan` in Copilot, **Run Proof Scan** button), `LessonsStore` (`data/aegis_lessons.json`), and **SARIF v2.1.0** export (`data/aegis_purple_report.sarif`).
+
 ## Running Tests
 ```powershell
 cd examples\MadarAegis\tests

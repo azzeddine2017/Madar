@@ -1,0 +1,10 @@
+{
+  "id": "idor",
+  "name": "IDOR Dual-Account A-vs-B Proof",
+  "primitive": "CONFUSED_DEPUTY",
+  "mitre": ["T1548 (Abuse Elevation Control)", "T1190 (Exploit Public-Facing App)"],
+  "param_hints": ["id", "user", "account", "order", "profile"],
+  "endpoint_hints": ["/order", "/account", "/user", "/profile", "/invoice"],
+  "oracle": "DUAL_TOKEN_CANARY",
+  "recommended_gate": "Object_Level_Ownership_Gate"
+}

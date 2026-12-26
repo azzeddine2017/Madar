@@ -1,0 +1,10 @@
+{
+  "id": "xss_reflect",
+  "name": "Reflected XSS Unencoded HTML Proof",
+  "primitive": "CONTROL_PLANE_CROSSING",
+  "mitre": ["T1190 (Exploit Public-Facing App)", "T1059.007 (JavaScript)"],
+  "param_hints": ["q", "name", "comment", "html", "msg", "search"],
+  "endpoint_hints": ["/search", "/comment", "/greet", "/echo"],
+  "oracle": "UNENCODED_HTML_NO_CSP",
+  "recommended_gate": "Contextual_HTML_Encode_CSP_Gate"
+}

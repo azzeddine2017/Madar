@@ -88,6 +88,9 @@ func main() {
     oServer.route(:Post, "/_aegis/memory/delete",  :handleMemoryDelete)
     oServer.route(:Post, "/_aegis/memory/promote", :handleMemoryPromote)
     oServer.route(:Post, "/_aegis/memory/prune",   :handleMemoryPrune)
+    oServer.route(:Get,  "/_aegis/callback/.*",    :handleCallbackNonce)
+    oServer.route(:Get,  "/_aegis/callback",       :handleCallbackNonce)
+    oServer.route(:Post, "/_aegis/purple",         :handlePurpleAudit)
     oServer.route(:Get,  "/favicon.ico", func {
         oServer.response().setStatus(204)
         oServer.setContent("", "text/plain")
@@ -285,6 +288,59 @@ func handleMemoryPrune() {
     if nPruned > 0 { oApp.savePersistentState() }
     oServer.response().setStatus(200)
     oServer.setContent('{"status":"ok","pruned":' + nPruned + '}', "application/json")
+}
+
+func handleCallbackNonce() {
+    oReq = oServer.request()
+    cNonce = ""
+    if oReq.has_param("nonce") {
+        cNonce = trim(oReq.get_param_value("nonce"))
+    else
+        cP = oReq.path()
+        nIdx = substr(cP, "/_aegis/callback/")
+        if nIdx > 0 { cNonce = trim(substr(cP, nIdx + 17)) }
+    }
+    if len(cNonce) > 0 and oApp.oProber != NULL {
+        oApp.oProber.recordCallbackNonce(cNonce)
+    }
+    oServer.response().setStatus(200)
+    oServer.setContent("CALLBACK_RECEIVED:" + cNonce, "text/plain")
+}
+
+func handlePurpleAudit() {
+    if not verifyAegisSecret() { return }
+    cBody = trim(oServer.request().body())
+    aReq  = []
+    try { aReq = json_decode(cBody) catch }
+    cTarget = getJsonStr(aReq, "target", "")
+    if len(cTarget) = 0 {
+        if len(cUpstreamTarget) > 0 {
+            cTarget = "http://" + cUpstreamTarget
+        else
+            cTarget = f"http://127.0.0.1:{nServerPort}"
+        }
+    }
+    oRes = oApp.oProber.runPurpleVerification(oApp, cTarget, [])
+    oApp.savePersistentState()
+    cFindingsJson = "["
+    for i = 1 to len(oRes[:findings]) {
+        oF = oRes[:findings][i]
+        if i > 1 { cFindingsJson += "," }
+        cFindingsJson += '{"playbook":"' + escSJson(oF[:playbook]) +
+                          '","severity":"' + escSJson(oF[:severity]) +
+                          '","endpoint":"' + escSJson(oF[:endpoint]) +
+                          '","evidence":"' + escSJson(oF[:evidence]) +
+                          '","shield_status":"' + escSJson(oF[:shield_status]) + '"}'
+    }
+    cFindingsJson += "]"
+    cJson = '{"status":"ok","crawled_endpoints":' + oRes[:crawled_endpoints] +
+            ',"requests_sent":' + oRes[:requests_sent] +
+            ',"proven_count":' + oRes[:proven_count] +
+            ',"shielded_count":' + oRes[:shielded_count] +
+            ',"sarif_path":"' + escSJson(oRes[:sarif_path]) +
+            '","findings":' + cFindingsJson + '}'
+    oServer.response().setStatus(200)
+    oServer.setContent(cJson, "application/json")
 }
 
 func handleSimulate() {
@@ -535,7 +591,8 @@ func buildWarRoomHTML() {
            '<button class="act sec" id="btnDeepAudit">Deep Audit</button>' +
            '<button class="act warn" id="btnUnattacked">Test Un-attacked Flaw ($50 Refund AI)</button>' +
            '<button class="act warn" id="btnRunFuzz">Run Evolutionary Fuzz</button>' +
-           '<pre id="hypOut">Run a proactive self-audit, evolutionary fuzz, or test an un-attacked topology.</pre></div>' +
+           '<button class="act" id="btnPurpleScan">Run Proof Scan (Purple Audit)</button>' +
+           '<pre id="hypOut">Run a proactive self-audit, evolutionary fuzz, or proof-based purple scan.</pre></div>' +
            '<div class="card"><h2>Scan Target IP ([M1] Active Discovery)</h2>' +
            '<input id="scanIp" value="127.0.0.1" placeholder="Target IP (e.g. 127.0.0.1)" style="width:220px"/> ' +
            '<button class="act sec" id="btnScanIp">Scan IP</button><pre id="scanOut">Enter a local or LAN IP to probe common ports and update [M1] &amp; ImmunityTickets.</pre></div>' +
@@ -600,6 +657,7 @@ func buildWarRoomHTML() {
            'document.getElementById("btnRunAudit").onclick=async()=>{bBusy=true;document.getElementById("hypOut").textContent="Running Proactive Self-Audit...";try{const j=await api("/_aegis/audit","POST",{});const lines=(j.tickets||[]).map(t=>`${t.id} [${t.severity}] ${t.weakness_type||t.target} | Hyp: ${t.attack_hypothesis} | Gate: ${t.recommended_gate} | MITRE: ${(t.mitre_refs||[]).join(", ")} | ${j.vaccine_status||"Vaccinated"}`);document.getElementById("hypOut").textContent=lines.length?lines.join("\n"):"Topology hardened (0 open tickets)";}finally{bBusy=false;refresh(true);}};' +
            'document.getElementById("btnDeepAudit").onclick=async()=>{bBusy=true;document.getElementById("hypOut").textContent="Running Deep Proactive Audit...";try{const j=await api("/_aegis/audit?deep=1","POST",{});const lines=(j.tickets||[]).map(t=>`${t.id} [${t.severity}] ${t.weakness_type||t.target} | Hyp: ${t.attack_hypothesis} | Gate: ${t.recommended_gate} | ${j.vaccine_status||"Vaccinated"}`);document.getElementById("hypOut").textContent=lines.length?lines.join("\n"):"Topology hardened (0 open tickets)";}finally{bBusy=false;refresh(true);}};' +
            'document.getElementById("btnRunFuzz").onclick=async()=>{bBusy=true;document.getElementById("hypOut").textContent="Running [M5] Evolutionary Mutator...";try{const j=await api("/_aegis/fuzz","POST",{});document.getElementById("hypOut").textContent=`Evolutionary Fuzz: Tested=${j.tested} | Bypasses Found=${j.bypasses_found} | Auto-Vaccinated=${j.vaccinated}`;}finally{bBusy=false;refresh(true);}};' +
+           'document.getElementById("btnPurpleScan").onclick=async()=>{bBusy=true;document.getElementById("hypOut").textContent="Running Proof-Based Purple-Team Scan...";try{const j=await api("/_aegis/purple","POST",{});const lines=(j.findings||[]).map(f=>`[PROVEN] ${f.playbook} (${f.severity}) ${f.endpoint} -> ${f.shield_status} | ${f.evidence}`);document.getElementById("hypOut").textContent=`Crawled=${j.crawled_endpoints} | Requests=${j.requests_sent} | Proven=${j.proven_count} | Shielded=${j.shielded_count} | SARIF=${j.sarif_path}\n`+(lines.length?lines.join("\n"):"No proven vulnerabilities on scoped target.");}finally{bBusy=false;refresh(true);}};' +
            'document.getElementById("btnUnattacked").onclick=async()=>{bBusy=true;document.getElementById("hypOut").textContent="Synthesizing Zero-Day hypothesis on Z0_Support_Chat -> AI_Responder -> Z3_Refund_API...";try{const j=await api("/_aegis/simulate","POST",{type:"unattacked_hypothesis"});document.getElementById("hypOut").textContent=j.summary||JSON.stringify(j);}finally{bBusy=false;refresh(true);}};' +
            'async function loadMemory(){const j=await api("/_aegis/memory");const mb=document.getElementById("memBody");clr(mb);(j.episodes||[]).forEach(ep=>{const tr=document.createElement("tr");[ep.id,ep.kind,ep.intent,Number(ep.confidence).toFixed(2),ep.hit_count].forEach(v=>{const td=document.createElement("td");td.textContent=v;tr.appendChild(td);});const tdAct=document.createElement("td");if(!ep.is_hard_negative){const bp=document.createElement("button");bp.className="act sec";bp.textContent="Promote HN";bp.onclick=async()=>{await api("/_aegis/memory/promote","POST",{id:ep.id});loadMemory();refresh(true);};tdAct.appendChild(bp);}const bd=document.createElement("button");bd.className="act warn";bd.textContent="Delete";bd.onclick=async()=>{await api("/_aegis/memory/delete","POST",{id:ep.id});loadMemory();refresh(true);};tdAct.appendChild(bd);tr.appendChild(tdAct);mb.appendChild(tr);});}' +
            'document.getElementById("btnLoadMem").onclick=()=>loadMemory();' +

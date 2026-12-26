@@ -1,0 +1,10 @@
+{
+  "id": "ssrf",
+  "name": "SSRF Callback Proof",
+  "primitive": "BOUNDARY_ESCAPE",
+  "mitre": ["T1190 (Exploit Public-Facing App)", "T1090 (Proxy)"],
+  "param_hints": ["url", "fetch", "proxy", "webhook", "target", "uri"],
+  "endpoint_hints": ["/fetch", "/proxy", "/webhook", "/ssrf"],
+  "oracle": "CALLBACK_NONCE",
+  "recommended_gate": "Post_DNS_RFC1918_Egress_Gate"
+}
