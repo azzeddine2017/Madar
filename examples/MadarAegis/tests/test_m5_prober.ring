@@ -10,7 +10,7 @@ load "../aegis_app.ring"
 
 func main() {
     nPassed = 0
-    nTotal  = 9
+    nTotal  = 12
     ? "=== Test [M5-Prober] Proof-Based Purple-Team Attacker ==="
 
     # 1. ScopeGuard blocks out-of-scope URLs, destructive DELETE/paths, and halts on 429
@@ -119,6 +119,56 @@ func main() {
     if fexists("tmp_purple_state.json") { remove("tmp_purple_state.json") }
     if fexists("tmp_purple_report.sarif") { remove("tmp_purple_report.sarif") }
 
+    # 10. JS Bundle API extraction (<script src="/client.js">) & skipping static assets
+    oProberJs = new ProofBasedProber(["127.0.0.1:3000"], "../playbooks", "tmp_lessons_js.json")
+    oProberJs.setTransport(new MockSpaAppTransport())
+    oM1Js = new SystemSelfModel()
+    aSpaSurf = oProberJs.oCrawler.crawl(oProberJs, "http://127.0.0.1:3000", oM1Js)
+    bHasProd = false  bHasDebts = false  bHasSales = false  bHasCss = false
+    for oEp in aSpaSurf {
+        if oEp[:path] = "/api/products" { bHasProd = true }
+        if oEp[:path] = "/api/debts"    { bHasDebts = true }
+        if oEp[:path] = "/api/sales"    { bHasSales = true }
+        if oEp[:path] = "/style.css"    { bHasCss = true }
+    }
+    if bHasProd and bHasDebts and bHasSales and not bHasCss {
+        ? "[PASS] 10. ActiveSurfaceCrawler extracted /api/products, /api/debts, /api/sales from /client.js & skipped .css."
+        nPassed++
+    else
+        ? "[FAIL] 10. JS Bundle extraction failed."
+    }
+
+    # 11. Unauthenticated Sensitive API Exposure oracle (200 JSON PROVEN vs 401 skipped)
+    oDebtHit  = oProberJs.proveUnauthSensitiveAPI("http://127.0.0.1:3000", "/api/debts")
+    oAdmin401 = oProberJs.proveUnauthSensitiveAPI("http://127.0.0.1:3000", "/api/admin")
+    if oDebtHit != NULL and oDebtHit[:status] = "PROVEN" and oDebtHit[:recommended_gate] = "Auth_Middleware_Gate" and oAdmin401 = NULL {
+        ? "[PASS] 11. proveUnauthSensitiveAPI proved /api/debts 200 JSON exposure & skipped 401 /api/admin."
+        nPassed++
+    else
+        ? "[FAIL] 11. proveUnauthSensitiveAPI failed."
+    }
+
+    # 12. Merging live [M3]-observed endpoints + Before-vs-After shield with Auth_Middleware_Gate
+    oAppSpa = new MadarAegisApp("", "tmp_spa_state.json", false)
+    oAppSpa.seedDefaultTopology()
+    oAppSpa.oM3.observeEvent("S_SPA_OBS", "/api/reports", "GET /api/reports", 10.0, false, [], false, oAppSpa.oM1, "public_api")
+    oAppSpa.oM6.recordAppliedGate("api", "Auth_Middleware_Gate")
+    oAppSpa.oProber = oProberJs
+    oSpaPurp = oProberJs.runPurpleVerification(oAppSpa, "http://127.0.0.1:3000", [], "tmp_spa_report.sarif")
+    bFoundReports = false
+    for oF in oSpaPurp[:findings] {
+        if oF[:endpoint] = "/api/reports" { bFoundReports = true }
+    }
+    if bFoundReports and oSpaPurp[:proven_count] >= 3 and oSpaPurp[:shielded_count] >= 3 {
+        ? "[PASS] 12. Merged [M3] /api/reports & verified Before-vs-After Shield (" + oSpaPurp[:shielded_count] + "/" + oSpaPurp[:proven_count] + " shielded)."
+        nPassed++
+    else
+        ? "[FAIL] 12. M3 merge / SPA Before-vs-After failed: reports=" + bFoundReports + " proven=" + oSpaPurp[:proven_count] + " shielded=" + oSpaPurp[:shielded_count]
+    }
+    if fexists("tmp_lessons_js.json") { remove("tmp_lessons_js.json") }
+    if fexists("tmp_spa_state.json") { remove("tmp_spa_state.json") }
+    if fexists("tmp_spa_report.sarif") { remove("tmp_spa_report.sarif") }
+
     ? f"=== M5-Prober Result: {nPassed}/{nTotal} Passed ==="
     if nPassed < nTotal { shutdown(1) }
 }
@@ -172,6 +222,45 @@ class MockPurpleTransport {
                 return [:status = 200, :body = "[]", :headers = [], :latency_ms = 1850.0]
             }
             return [:status = 200, :body = "[]", :headers = [], :latency_ms = 10.0]
+        }
+        return [:status = 404, :body = "Not Found", :headers = [], :latency_ms = 4.0]
+    }
+}
+
+class MockSpaAppTransport {
+    func init() {}
+    func request(cMethod, cPath, aHeaders, cBody) {
+        cLow = lower(cPath)
+        if cPath = "/" {
+            return [
+                :status     = 200,
+                :body       = '<html><link rel="stylesheet" href="/style.css"><script src="/client.js"></script><div>Matjary Inventory</div></html>',
+                :headers    = [["Content-Type", "text/html"]],
+                :latency_ms = 4.0
+            ]
+        }
+        if cPath = "/client.js" {
+            return [
+                :status     = 200,
+                :body       = 'async function load(){ await fetch("/api/products?search=rice"); await fetch("/api/debts"); await fetch("/api/sales"); }',
+                :headers    = [["Content-Type", "application/javascript"]],
+                :latency_ms = 4.0
+            ]
+        }
+        if left(cLow, 13) = "/api/products" {
+            return [:status = 200, :body = '[{"id":1,"name":"Rice"}]', :headers = [["Content-Type", "application/json"]], :latency_ms = 5.0]
+        }
+        if left(cLow, 10) = "/api/debts" {
+            return [:status = 200, :body = '[{"id":1,"customer":"Ali","amount":250}]', :headers = [["Content-Type", "application/json"]], :latency_ms = 5.0]
+        }
+        if left(cLow, 10) = "/api/sales" {
+            return [:status = 200, :body = '[{"id":10,"total":500}]', :headers = [["Content-Type", "application/json"]], :latency_ms = 5.0]
+        }
+        if left(cLow, 12) = "/api/reports" {
+            return [:status = 200, :body = '{"revenue":12000}', :headers = [["Content-Type", "application/json"]], :latency_ms = 5.0]
+        }
+        if left(cLow, 10) = "/api/admin" {
+            return [:status = 401, :body = '{"error":"Unauthorized"}', :headers = [["Content-Type", "application/json"]], :latency_ms = 4.0]
         }
         return [:status = 404, :body = "Not Found", :headers = [], :latency_ms = 4.0]
     }

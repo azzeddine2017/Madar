@@ -91,8 +91,8 @@ ring2exe aegis.ring
 
 - **Proof-Based Purple-Team Attacker (`core/m5_prober.ring` + `playbooks/`):**
   - `ScopeGuard` firewall (strict `aAllowedHosts`, blocks `DELETE`/`/delete`/`/drop`/`/destroy`, halts on `429` or `>= 3` consecutive `5xx`).
-  - `ActiveSurfaceCrawler` discovers `/`, `/robots.txt`, `/openapi.json`, `<a href>`, `<form action>`, `<input name>`, and query params into `[M1]`.
-  - Deterministic Proof Oracles (`PROVEN` vs `UNPROVEN`): SSRF Callback Nonce (`GET /_aegis/callback/:nonce`), Dual-Account IDOR (`token_a` vs `token_b`), Reflected XSS (`<aegis_xss_NONCE>` in `text/html` without CSP), Path Traversal structural markers, Timing SQLi repeatable delta, and Indirect Prompt Injection.
+  - `ActiveSurfaceCrawler` discovers `/`, `/robots.txt`, `/openapi.json`, `<a href>`, `<form action>`, `<input name>`, query params, `<script src="*.js">` SPA API routes (`/api/*`, `/rest/*`, `/v1/*`), and live `[M3]`-observed endpoints into `[M1]` (skipping static `.css`/image/font assets).
+  - Deterministic Proof Oracles (`PROVEN` vs `UNPROVEN`): Unauthenticated Sensitive API Exposure (`proveUnauthSensitiveAPI` -> `Auth_Middleware_Gate`), safe read-only GET API probes (SQL/DB error leaks, XSS, traversal), SSRF Callback Nonce (`GET /_aegis/callback/:nonce`), Dual-Account IDOR (`token_a` vs `token_b`), Reflected XSS (`<aegis_xss_NONCE>` in `text/html` without CSP), Path Traversal structural markers, Timing SQLi repeatable delta, and Indirect Prompt Injection.
   - `Before vs After` Shield verification (`POST /_aegis/purple`, `purple-scan` in Copilot, **Run Proof Scan** button), `LessonsStore` (`data/aegis_lessons.json`), and **SARIF v2.1.0** export (`data/aegis_purple_report.sarif`).
 
 - **Simple Guardian Mode (Default) & Developer Mode (`--dev`):**

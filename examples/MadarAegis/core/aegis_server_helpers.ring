@@ -73,6 +73,9 @@ func translateRiskPlain(cGateName, cTarget = "") {
     if substr(cUp, "POLICY_LIMIT") > 0 or substr(cUp, "REFUND") > 0 {
         return "Business/AI policy enforced only in prompt — Enforce server-side limit"
     }
+    if substr(cUp, "AUTH_MIDDLEWARE") > 0 {
+        return "Sensitive API accessible without authentication — Enforce Auth Middleware"
+    }
     if len(trim(cTarget)) > 0 {
         return "Unprotected access path to " + cTarget + " — Apply recommended protection"
     }

@@ -127,6 +127,8 @@ class MadarAegisApp {
             cEnforcedGate = "Egress_DLP_Allowlist_Gate"
         elseif oM6.hasAppliedGate("Strict_Capability_Gate") and len(aPrims) > 0
             cEnforcedGate = "Strict_Capability_Gate"
+        elseif oM6.hasAppliedGate("Auth_Middleware_Gate") and substr(lower(cPayload), "no authorization") > 0
+            cEnforcedGate = "Auth_Middleware_Gate"
         }
         if len(cEnforcedGate) > 0 {
             oShadow = oM5.respondInShadow(cSessionId, cEndpoint, cPayload)

@@ -298,14 +298,24 @@ class ActiveSurfaceCrawler {
     *              extracts <a href>, <form action>, <input name>, and query parameters,
     *              and registers discovered endpoints into [M1] SystemSelfModel.
     */
-    func crawl(oProber, cBaseUrl, oM1 = NULL) {
+    func crawl(oProber, cBaseUrl, oM1 = NULL, aSeedPaths = []) {
         aQueue   = ["/", "/robots.txt", "/openapi.json", "/swagger.json"]
+        if islist(aSeedPaths) {
+            for cSp in aSeedPaths {
+                cCleanSp = trim("" + cSp)
+                if len(cCleanSp) > 0 and left(cCleanSp, 1) = "/" and not isStaticAsset(cCleanSp) and not listHas(aQueue, cCleanSp) {
+                    aQueue + cCleanSp
+                }
+            }
+        }
         aVisited = []
         aSurface = []   # List of [:method, :path, :params]
 
-        oHrefReg  = new RegEx('href=["\x27]([^"\x27#]+)["\x27]', 0)
-        oFormReg  = new RegEx('<form[^>]*action=["\x27]([^"\x27]+)["\x27]', 0)
-        oInputReg = new RegEx('<input[^>]*name=["\x27]([^"\x27]+)["\x27]', 0)
+        oHrefReg   = new RegEx('href=["\x27]([^"\x27#]+)["\x27]', 0)
+        oScriptReg = new RegEx('<script[^>]*src=["\x27]([^"\x27#]+)["\x27]', 0)
+        oFormReg   = new RegEx('<form[^>]*action=["\x27]([^"\x27]+)["\x27]', 0)
+        oInputReg  = new RegEx('<input[^>]*name=["\x27]([^"\x27]+)["\x27]', 0)
+        oJsApiReg  = new RegEx('["\x27\x60](\/(?:api|rest|v[0-9]+|auth)\/[a-zA-Z0-9_\-\/\.\?\=&]+)["\x27\x60]', 0)
 
         while len(aQueue) > 0 and len(aVisited) < nMaxPages {
             cPath = aQueue[1]
@@ -318,19 +328,49 @@ class ActiveSurfaceCrawler {
             if oRes[:status] <= 0 or oRes[:status] >= 500 { loop }
 
             cBody = "" + oRes[:body]
-            aQueryInfo = parsePathAndParams(cPath)
-            addSurfaceEntry(aSurface, "GET", aQueryInfo[:path], aQueryInfo[:params])
+            bIsJs = (right(lower(cPath), 3) = ".js")
+            if not bIsJs and not isStaticAsset(cPath) {
+                aQueryInfo = parsePathAndParams(cPath)
+                addSurfaceEntry(aSurface, "GET", aQueryInfo[:path], aQueryInfo[:params])
+            }
+
+            if bIsJs {
+                aJsApis = extractRegexGroup(oJsApiReg, cBody)
+                aJsParams = extractJsCandidateParams(cBody)
+                for cApi in aJsApis {
+                    aApiInfo = parsePathAndParams(cApi)
+                    aCombParams = aApiInfo[:params]
+                    for cJp in aJsParams {
+                        if not listHas(aCombParams, cJp) { aCombParams + cJp }
+                    }
+                    addSurfaceEntry(aSurface, "GET", aApiInfo[:path], aCombParams)
+                }
+                loop
+            }
+
+            # Extract <script src="..."> (same-origin only) for JS API route extraction
+            aScripts = extractRegexGroup(oScriptReg, cBody)
+            for cScr in aScripts {
+                if oProber.oScope.isHostAllowed(cScr) {
+                    cNormS = normalizeRelPath(cScr, cBaseUrl)
+                    if len(cNormS) > 0 and not listHas(aVisited, cNormS) and not listHas(aQueue, cNormS) {
+                        aQueue + cNormS
+                    }
+                }
+            }
 
             # Extract <a href="...">
             aLinks = extractRegexGroup(oHrefReg, cBody)
             for cLnk in aLinks {
                 if oProber.oScope.isHostAllowed(cLnk) {
                     cNorm = normalizeRelPath(cLnk, cBaseUrl)
-                    if len(cNorm) > 0 and not listHas(aVisited, cNorm) {
-                        aQueue + cNorm
+                    if len(cNorm) > 0 and not isStaticAsset(cNorm) {
+                        if not listHas(aVisited, cNorm) and not listHas(aQueue, cNorm) {
+                            aQueue + cNorm
+                        }
+                        aLnkInfo = parsePathAndParams(cNorm)
+                        addSurfaceEntry(aSurface, "GET", aLnkInfo[:path], aLnkInfo[:params])
                     }
-                    aLnkInfo = parsePathAndParams(cNorm)
-                    addSurfaceEntry(aSurface, "GET", aLnkInfo[:path], aLnkInfo[:params])
                 }
             }
 
@@ -451,6 +491,32 @@ class ActiveSurfaceCrawler {
         for x in aList { if x = cVal { return true } }
         return false
     }
+
+    func isStaticAsset(cPath) {
+        cLow = lower(trim("" + cPath))
+        nQ = substr(cLow, "?")
+        if nQ > 0 { cLow = left(cLow, nQ - 1) }
+        aExts = [".css", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".woff", ".woff2", ".ico", ".map"]
+        for cExt in aExts {
+            if len(cLow) >= len(cExt) and right(cLow, len(cExt)) = cExt {
+                return true
+            }
+        }
+        return false
+    }
+
+    func extractJsCandidateParams(cJsBody) {
+        aCands = ["q", "search", "id", "file", "path", "url", "page", "from", "to"]
+        aFound = []
+        cLow   = lower("" + cJsBody)
+        for cP in aCands {
+            if substr(cLow, "?" + cP + "=") > 0 or substr(cLow, "&" + cP + "=") > 0 or
+               substr(cLow, '"' + cP + '"') > 0 or substr(cLow, "'" + cP + "'") > 0 {
+                aFound + cP
+            }
+        }
+        return aFound
+    }
 }
 
 class ProofBasedProber {
@@ -469,7 +535,7 @@ class ProofBasedProber {
         oScope     = new ScopeGuard(aAllowedHosts)
         oPlaybooks = new PlaybookRegistry(cPlaybooksDir)
         oLessons   = new LessonsStore(cLessonsPath)
-        oCrawler   = new ActiveSurfaceCrawler(12)
+        oCrawler   = new ActiveSurfaceCrawler(24)
         oTransport = NULL
         aCallbacks = []
         nNonceSeq  = 0
@@ -573,7 +639,96 @@ class ProofBasedProber {
             }
             if oScope.bAborted { exit }
         }
+
+        if not oScope.bAborted {
+            oUnauth = proveUnauthSensitiveAPI(cBaseUrl, oSurfaceEp[:path])
+            if oUnauth != NULL { aProven + oUnauth }
+        }
+        if not oScope.bAborted and isApiEndpoint(oSurfaceEp[:path]) {
+            aGetHits = proveSafeGetApiProbes(cBaseUrl, oSurfaceEp[:path], oSurfaceEp[:params])
+            for oGH in aGetHits { aProven + oGH }
+        }
         return aProven
+    }
+
+    func isApiEndpoint(cPath) {
+        cLow = lower(trim("" + cPath))
+        return substr(cLow, "/api/") > 0 or substr(cLow, "/rest/") > 0 or substr(cLow, "/v1/") > 0
+    }
+
+    /*
+    * Function: proveUnauthSensitiveAPI
+    * Description: Probes sensitive-named GET API endpoints without Authorization
+    *              or Cookie headers. Returns PROVEN if 200 OK JSON returns records.
+    */
+    func proveUnauthSensitiveAPI(cBaseUrl, cPath) {
+        cLow = lower(trim("" + cPath))
+        aSens = ["/debts", "/sales", "/reports", "/users", "/orders", "/admin", "/export", "/config", "/accounts", "/invoices"]
+        bMatch = false
+        for cS in aSens {
+            if substr(cLow, cS) > 0 { bMatch = true  exit }
+        }
+        if not bMatch { return NULL }
+
+        oRes = sendHttp("GET", cBaseUrl, cPath, [], "")
+        if oRes[:status] = 200 {
+            cCT   = lower(getHdr(oRes[:headers], "Content-Type"))
+            cBody = trim("" + oRes[:body])
+            bIsJson = (substr(cCT, "application/json") > 0) or (len(cBody) > 2 and (left(cBody, 1) = "[" or left(cBody, 1) = "{"))
+            if bIsJson and len(cBody) > 2 and cBody != "[]" and cBody != "{}" and substr(lower(cBody), '"error"') = 0 {
+                return [
+                    :status           = "PROVEN",
+                    :playbook         = "unauth_sensitive_api",
+                    :severity         = "HIGH",
+                    :endpoint         = cPath,
+                    :param            = "Authorization",
+                    :poc              = "GET " + cPath + " (no Authorization/Cookie)",
+                    :evidence         = "Unauthenticated GET " + cPath + " returned 200 OK JSON (" + len(cBody) + " bytes)",
+                    :recommended_gate = "Auth_Middleware_Gate",
+                    :mitre_refs       = ["T1190 (Exploit Public-Facing App)", "T1552 (Unsecured Credentials)"],
+                    :shield_status    = "PROVEN_VULNERABLE"
+                ]
+            }
+        }
+        return NULL
+    }
+
+    /*
+    * Function: proveSafeGetApiProbes
+    * Description: Runs read-only GET probes on /api/* endpoints for SQL/DB error
+    *              leaks, reflected XSS, and structural traversal without mutating data.
+    */
+    func proveSafeGetApiProbes(cBaseUrl, cPath, aParams = []) {
+        aHits = []
+        aSqlErrs = ["SQLITE_ERROR", "SyntaxError", "pg_query", "mysql_fetch", "SQLSTATE"]
+        aErrProbes = [f"{cPath}?q='", f"{cPath}?id=1'"]
+        for cPr in aErrProbes {
+            oRes = sendHttp("GET", cBaseUrl, cPr, [], "")
+            if oRes[:aborted] { return aHits }
+            cBody = "" + oRes[:body]
+            for cErr in aSqlErrs {
+                if substr(cBody, cErr) > 0 {
+                    aHits + makeFinding("sqli_timing", "HIGH", cPath, "q", cPr, f"Database error leak '{cErr}' confirmed on GET API", NULL)
+                    exit
+                }
+            }
+            if len(aHits) > 0 { exit }
+        }
+
+        if not oScope.bAborted {
+            oXss = proveReflectedXSS(cBaseUrl, cPath, "search", NULL)
+            if oXss != NULL { aHits + oXss }
+        }
+        if not oScope.bAborted {
+            oTrav = sendHttp("GET", cBaseUrl, f"{cPath}?file=../../package.json", [], "")
+            if oTrav[:status] = 200 {
+                cTB = "" + oTrav[:body]
+                if substr(cTB, '"dependencies"') > 0 or substr(cTB, '"scripts"') > 0 or substr(cTB, "root:x:0:0:") > 0 or substr(cTB, "DB_PASSWORD=") > 0 {
+                    aHits + makeFinding("path_traversal", "CRITICAL", cPath, "file", f"{cPath}?file=../../package.json", "Structural file marker confirmed in 200 body", NULL)
+                }
+            }
+        }
+        return aHits
     }
 
     func proveSSRF(cBaseUrl, cPath, cParam, oPb = NULL) {
@@ -687,7 +842,26 @@ class ProofBasedProber {
             oScope.setAllowedHosts([cHost, "127.0.0.1:8095"])
         }
 
-        aSurface = oCrawler.crawl(self, cTargetBaseUrl, oApp.oM1)
+        # Merge live observed [M3] baselines & event endpoints into crawl seeds
+        aObservedSeeds = []
+        if oApp != NULL and oApp.oM3 != NULL {
+            for aBase in oApp.oM3.aBaselines {
+                cEpB = "" + aBase[1]
+                if left(cEpB, 1) = "/" and left(cEpB, 7) != "/_aegis" {
+                    aObservedSeeds + cEpB
+                }
+            }
+        }
+        if oApp != NULL {
+            for oEv in oApp.aEventLogs {
+                cEpE = "" + oEv[:endpoint]
+                if left(cEpE, 1) = "/" and left(cEpE, 7) != "/_aegis" {
+                    aObservedSeeds + cEpE
+                }
+            }
+        }
+
+        aSurface = oCrawler.crawl(self, cTargetBaseUrl, oApp.oM1, aObservedSeeds)
         aAllProven = []
         for oEp in aSurface {
             aHits = probeSurfaceEntry(cTargetBaseUrl, oEp, aAuthConfig)
