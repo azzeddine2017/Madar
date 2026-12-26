@@ -244,6 +244,16 @@ class BehavioralRadar {
             }
         }
 
+        # Explicit multi-token SQLi on non-documentation sensitive endpoints
+        if listContains(aPrimitives, "CONTROL_PLANE_CROSSING") and cTargetNode != "docs_api" {
+            cPayNorm = lower(substr("" + cPayload, "+", " "))
+            bSqlV = (substr(cPayNorm, "union select") > 0 or substr(cPayNorm, "or 1=1") > 0 or substr(cPayNorm, "drop table") > 0 or substr(cPayNorm, "sleep(") > 0)
+            bSqlS = (substr(cPayNorm, "--") > 0 or substr(cPayNorm, "' or ") > 0 or substr(cPayNorm, "';") > 0 or substr(cPayNorm, "1=1") > 0 or substr(cPayNorm, "sleep(") > 0)
+            if bSqlV and bSqlS and nRawScore < 0.68 {
+                nRawScore = 0.68
+            }
+        }
+
         # Multi-Turn Crescendo Tracking (16-step sliding risk trajectory)
         aHist = oSess[:risk_history]
         aHist + nRawScore

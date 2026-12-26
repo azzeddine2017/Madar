@@ -417,8 +417,14 @@ class MadarAegisApp {
         if substr(cLow, "/read") > 0 or substr(cLow, "/file") > 0 or substr(cLow, "/env") > 0 {
             return "internal_meta"
         }
-        if substr(cLow, "/docs") > 0 or substr(cLow, "/notes") > 0 {
+        if substr(cLow, "/docs") > 0 or substr(cLow, "/notes") > 0 or substr(cLow, "/forum") > 0 {
             return "docs_api"
+        }
+        if substr(cLow, "/api/products") > 0 or substr(cLow, "/api/sales") > 0 or
+           substr(cLow, "/api/debts") > 0 or substr(cLow, "/api/users") > 0 or
+           substr(cLow, "/api/orders") > 0 or substr(cLow, "/api/search") > 0 or
+           substr(cLow, "/api/reports") > 0 or substr(cLow, "/api/db") > 0 {
+            return "db_api"
         }
         for oN in oM1.aNodes {
             if substr(cLow, lower(oN[:id])) > 0 {
@@ -616,6 +622,7 @@ class MadarAegisApp {
     private
 
     func isCriticalTarget(cTargetNode) {
+        if cTargetNode = "db_api" { return true }
         if len(cTargetNode) = 0 { return false }
         if oM2 != NULL and oM2.hasActivePrecondition(cTargetNode) { return true }
         oNode = oM1.getNode(cTargetNode)

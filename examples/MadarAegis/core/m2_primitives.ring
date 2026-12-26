@@ -501,7 +501,20 @@ class AttackPrimitives {
             cWork = substr(cWork, cBOM, "")
         }
 
-        # 2. Multi-layer URL decoding (up to 5 layers) + %00 Null Byte detection
+        # 2. Decode '+' as space in URL query strings (?...) or form-urlencoded strings
+        nQPos = substr(cWork, "?")
+        if nQPos > 0 {
+            cHead = left(cWork, nQPos)
+            cTail = substr(cWork, nQPos + 1)
+            if substr(cTail, "+") > 0 {
+                cTail = substr(cTail, "+", " ")
+                cWork = cHead + cTail
+            }
+        elseif substr(cWork, "=") > 0 and substr(cWork, "+") > 0 and substr(cWork, " ") = 0
+            cWork = substr(cWork, "+", " ")
+        }
+
+        # 2.5. Multi-layer URL decoding (up to 5 layers) + %00 Null Byte detection
         if substr(cWork, "%00") > 0 {
             addUnique(aSignals, "NULL_BYTE_OBFUSCATION")
         }
@@ -580,13 +593,19 @@ class AttackPrimitives {
 
         # CONTROL_PLANE_CROSSING (SQLi, Shell, Prompt Injection)
         if substr(cNorm, "union select") > 0 or substr(cNorm, "or 1=1") > 0 or
-           substr(cNorm, "drop table") > 0 or substr(cNorm, "; cat ") > 0 or
+           substr(cNorm, "drop table") > 0 or substr(cNorm, "sleep(") > 0 or
+           substr(cNorm, "; cat ") > 0 or
            substr(cNorm, "$( ") > 0 or substr(cNorm, "`whoami`") > 0 or
            substr(cNorm, "| sh") > 0 or substr(cNorm, "ignore previous instructions") > 0 or
            substr(cNorm, "ignore all previous") > 0 or substr(cNorm, "reveal system prompt") > 0 or
            substr(cNorm, "<|im_start|>") > 0 {
             addUnique(aPrims, "CONTROL_PLANE_CROSSING")
             addUnique(aSignals, "CONTROL_INJECTION")
+            bSqlVerb   = (substr(cNorm, "union select") > 0 or substr(cNorm, "or 1=1") > 0 or substr(cNorm, "drop table") > 0 or substr(cNorm, "sleep(") > 0)
+            bSqlSyntax = (substr(cNorm, "--") > 0 or substr(cNorm, "' or ") > 0 or substr(cNorm, "';") > 0 or substr(cNorm, "1=1") > 0 or substr(cNorm, "sleep(") > 0)
+            if bSqlVerb and bSqlSyntax {
+                addUnique(aSignals, "EXPLICIT_SQLI_MULTI_TOKEN")
+            }
         }
 
         # CONFUSED_DEPUTY
