@@ -17,6 +17,7 @@ class BehavioralRadar {
     aCentroids      = []   # [ [cEndpoint, [:vec, :count]], ... ]
     nEwmaAlpha      = 0.20
     nMaxWindow      = 20
+    bUseBgeOOD      = false
 
     func init() {
         aBaselines      = []
@@ -575,7 +576,7 @@ class BehavioralRadar {
     }
 
     func computeEmbeddingVec(cPayload, oBgeModel = NULL) {
-        if oBgeModel != NULL and len(trim(cPayload)) > 0 {
+        if bUseBgeOOD and oBgeModel != NULL and len(trim(cPayload)) > 0 {
             try {
                 aVec = oBgeModel.embedding(cPayload)
                 if islist(aVec) and len(aVec) > 0 {

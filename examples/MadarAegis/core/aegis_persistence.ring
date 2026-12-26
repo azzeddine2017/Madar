@@ -144,7 +144,7 @@ class AegisPersistence {
                 cInt   = getFieldStr(oEp, "intent", "")
                 bHN    = getFieldBool(oEp, "is_hard_negative", false)
                 cSamp  = getFieldStr(oEp, "sample", "")
-                oM2.oMemory.storeEpisode(aChain, cWrap, cInt, bHN, cSamp)
+                oM2.oMemory.storeEpisode(aChain, cWrap, cInt, bHN, cSamp, 0.90, false, true)
                 nEps++
             }
         }

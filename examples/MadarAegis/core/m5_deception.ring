@@ -211,8 +211,8 @@ class ProactiveRedTeamer {
     *              Digital Twin (with Canary assets, zero real disk/network harm)
     *              and emits ImmunityTickets.
     */
-    func runSelfAudit(oM1, oM2, oM4) {
-        aHypotheses = oM4.generateHypotheses(oM1)
+    func runSelfAudit(oM1, oM2, oM4, bUseLLM = false) {
+        aHypotheses = oM4.generateHypotheses(oM1, false, bUseLLM)
         aTickets    = []
         nTicketSeq  = 0
 
@@ -337,7 +337,10 @@ class ProactiveRedTeamer {
                 oApp.oM3.clearSession(cAuditSess)
                 oApp.oM5.releaseTrap(cAuditSess)
 
+                bSavedLlm = oApp.oM4.bHasLLM
+                oApp.oM4.bHasLLM = false
                 oRes = oApp.processEvent(cAuditSess, cEp, cProbe, 10.0, false, cTgt)
+                oApp.oM4.bHasLLM = bSavedLlm
 
                 oApp.oM3.clearSession(cAuditSess)
                 oApp.oM5.releaseTrap(cAuditSess)
@@ -382,6 +385,10 @@ class ProactiveRedTeamer {
         nTested    = 0
         nVac       = 0
 
+        bSavedLlm = oApp.oM4.bHasLLM
+        bSavedVec = oApp.oM2.oMemory.bHasVectorDB
+        oApp.oM4.bHasLLM = false
+
         for sIdx = 1 to len(aSeeds) {
             cParent = aSeeds[sIdx]
             for gen = 1 to 2 {
@@ -394,6 +401,7 @@ class ProactiveRedTeamer {
                     oApp.oM3.clearSession(cFuzzSess)
                     oApp.oM5.releaseTrap(cFuzzSess)
 
+                    oApp.oM2.oMemory.bHasVectorDB = false
                     nScore = 0.0
                     if cMut = "two_turn_split" {
                         nMid = floor(len(cMutPay) / 2)
@@ -405,6 +413,7 @@ class ProactiveRedTeamer {
                         oRes = oApp.processEvent(cFuzzSess, "/api/fetch", cMutPay, 12.0, false, "fetch_url")
                         nScore = oRes[:score]
                     }
+                    oApp.oM2.oMemory.bHasVectorDB = bSavedVec
 
                     # Clean up isolated fuzz session
                     oApp.oM3.clearSession(cFuzzSess)
@@ -437,6 +446,8 @@ class ProactiveRedTeamer {
             }
         }
 
+        oApp.oM4.bHasLLM = bSavedLlm
+        oApp.oM2.oMemory.bHasVectorDB = bSavedVec
         if nVac > 0 { oApp.savePersistentState() }
         return [
             :tested     = nTested,
@@ -585,8 +596,8 @@ class DeceptionEngine {
         return oTarpit.computeDelayMs(cSessionId, nRiskScore)
     }
 
-    func runSelfAudit(oM1, oM2, oM4) {
-        return oRedTeamer.runSelfAudit(oM1, oM2, oM4)
+    func runSelfAudit(oM1, oM2, oM4, bUseLLM = false) {
+        return oRedTeamer.runSelfAudit(oM1, oM2, oM4, bUseLLM)
     }
 
     func runEvolutionaryFuzz(oApp, aSeeds = []) {

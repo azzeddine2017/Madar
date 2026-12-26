@@ -341,13 +341,11 @@ func runAegisSimulate(oApp, cScenario, cCustSess = "", cCustEp = "", cCustPay = 
 }
 
 func runProactiveAuditJSON(oApp, bDeep = false) {
-    aHyps    = oApp.oM4.generateHypotheses(oApp.oM1, bDeep)
-    aTickets = oApp.oM5.runSelfAudit(oApp.oM1, oApp.oM2, oApp.oM4)
+    aTickets = oApp.oM5.runSelfAudit(oApp.oM1, oApp.oM2, oApp.oM4, true)
+    if bDeep {
+        oApp.oM4.generateHypotheses(oApp.oM1, true, true)
+    }
     nVac     = oApp.vaccinateFromAudit(aTickets)
-    oApp.recordHypothesisTrace("HYPOTHESIS", "Z3_Refund_API", false)
-
-    cVacStatus = f"VectorDB Vaccinated (+{nVac})"
-    if nVac = 0 { cVacStatus = "Already Covered in VectorDB" }
     oApp.recordHypothesisTrace("HYPOTHESIS", "/_aegis/audit", bDeep)
 
     cVacStatus = f"Vaccinated (+{nVac} new)"

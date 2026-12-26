@@ -19,9 +19,11 @@ class EpisodicMemory {
     bHasVectorDB  = false
     cVectorDbPath = ""
     nDim          = 1024
+    aEmbCache     = []
 
     func init(cBgePath = "", cDbPath = "") {
         aEpisodes     = []
+        aEmbCache     = []
         cVectorDbPath = cDbPath
         if len(cBgePath) > 0 and fexists(cBgePath) and len(cDbPath) > 0 {
             ensureDbDir(cDbPath)
@@ -49,7 +51,7 @@ class EpisodicMemory {
     * Function: storeEpisode
     * Description: Stores an abstracted attack tactic or Hard Negative in memory.
     */
-    func storeEpisode(aPrimitiveChain, cEvasionWrapper, cIntent, bIsHardNegative = false, cSample = "", nConfidence = 0.90, bIsStory = false) {
+    func storeEpisode(aPrimitiveChain, cEvasionWrapper, cIntent, bIsHardNegative = false, cSample = "", nConfidence = 0.90, bIsStory = false, bSkipVectorDB = false) {
         if isstring(aPrimitiveChain) { aPrimitiveChain = [aPrimitiveChain] }
         cChainStr = joinList(aPrimitiveChain, "->")
         cSig = f"{cChainStr}|{cEvasionWrapper}|{cIntent}|{cSample}"
@@ -70,9 +72,9 @@ class EpisodicMemory {
         ]
         aEpisodes + aEp
 
-        if bHasVectorDB {
+        if bHasVectorDB and not bSkipVectorDB {
             try {
-                oVec = oBgeModel.embedding(cSig)
+                oVec = getEmbeddingCached(cSig)
                 cTag = "ATTACK"
                 if bIsHardNegative { cTag = "HARD_NEGATIVE" }
                 oVectorDB.addDocument(f"[{cTag}:{cIntent}] {cSig}", oVec)
@@ -106,7 +108,7 @@ class EpisodicMemory {
 
         if bHasVectorDB and oVectorDB != NULL and oVectorDB.count() > 0 {
             try {
-                oQVec = oBgeModel.embedding(cQueryText)
+                oQVec = getEmbeddingCached(cQueryText)
                 aHits = oVectorDB.query(oQVec, nTopK, 0.30)
                 for oHit in aHits {
                     cHitText = "" + oHit[:text]
@@ -381,6 +383,16 @@ class EpisodicMemory {
         nUnion = len(aA) + len(aB) - nInter
         if nUnion <= 0 { return 0.0 }
         return (0.0 + nInter) / nUnion
+    }
+
+    func getEmbeddingCached(cText) {
+        for aPair in aEmbCache {
+            if aPair[1] = cText { return aPair[2] }
+        }
+        oVec = oBgeModel.embedding(cText)
+        aEmbCache + [cText, oVec]
+        if len(aEmbCache) > 32 { del(aEmbCache, 1) }
+        return oVec
     }
 
     func ensureDbDir(cDbPath) {

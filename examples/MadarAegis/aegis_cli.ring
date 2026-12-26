@@ -82,8 +82,8 @@ func main() {
 
 func discoverCarrierModel() {
     aCandidates = [
-        "../../models/madar-carrier-v3-0.5b-q8_0.gguf",
-        "../../models/madar-carrier-v3-0.5b-q4_0.gguf"
+        "../../models/madar-carrier-v3-0.5b-q4_0.gguf",
+        "../../models/madar-carrier-v3-0.5b-q8_0.gguf"
     ]
     for cPath in aCandidates {
         if fexists(cPath) { return cPath }

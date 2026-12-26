@@ -230,8 +230,9 @@ class HackerBrain {
     *              gates), composes M2 primitive chains, and optionally queries
     *              QwenModel in [MODE: M4_HYPOTHESIS] to synthesize Zero-Day flaws.
     */
-    func generateHypotheses(oM1, bDeep = false) {
+    func generateHypotheses(oM1, bDeep = false, bUseLLM = true) {
         nTHyp = nanotime()
+        nLlmCalls = 0
         aLastHypTrace = [
             :source         = "DETERMINISTIC",
             :think_text     = "",
@@ -317,9 +318,10 @@ class HackerBrain {
                 cPocIdea  = "/read?file=%252e%252e%252f.env"
             }
 
-            # Optional LLM synthesis in [MODE: M4_HYPOTHESIS]
+            # Optional LLM synthesis in [MODE: M4_HYPOTHESIS] (capped to 2 paths for low-spec speed)
             cAtkHyp = f"Exploit weak/missing gate ({cWeak}) along {joinList(oExp[:path], '->')}."
-            if (bDeep and ensureDeepModelLoaded()) or (bHasLLM and oLLM != NULL) {
+            if nLlmCalls < 2 and ((bDeep and ensureDeepModelLoaded()) or (bUseLLM and bHasLLM and oLLM != NULL)) {
+                nLlmCalls++
                 oLlmHyp = synthesizeHypothesisWithLLM(oExp[:path], cWeak, bDeep)
                 if oLlmHyp != NULL {
                     if len(oLlmHyp[:weakness_type]) > 0 { cWeakType = oLlmHyp[:weakness_type] }

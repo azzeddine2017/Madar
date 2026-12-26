@@ -561,11 +561,16 @@ class SysadminCopilot {
             nS = substr(cOut, "<think>")
         }
         # Strip broken ChatML / stop tags (including {iend| variants)
-        aTags = ["<|im_end|>", "<|i|m_end|>", "{iend|>", "{iend|", "|iend|>", "|iend|", "<|endoftext|>", "<|im_start|>assistant", "<|im_start|>"]
+        aTags = ["<|im_end|>", "<|i|m_end|>", "{iend|>", "{iend|", "|iend|>", "|iend|", "<|endoftext|>", "<|im_start|>assistant", "<|im_start|>", "[MODE: M6_CHAT]"]
         for cTag in aTags {
             cOut = substr(cOut, cTag, "")
         }
-        return trim(cOut)
+        cOut = trim(cOut)
+        if left(cOut, 5) = "Fact:" {
+            nNL = substr(cOut, nl)
+            if nNL > 0 { cOut = trim(substr(cOut, nNL + 1)) }
+        }
+        return cOut
     }
 
     func isIdentChar(ch) {
