@@ -10,13 +10,31 @@
 *.pt
 *.pth
 
+# Release & Packaging Output
 dist/
 
+# Local Models & Adapters (Keep Docs / Placeholders Only)
 /models/*
 !/models/.gitkeep
 !/models/README.md
 
-# Compiled Object Files & Intermediates
+/adapters/*
+!/adapters/.gitkeep
+!/adapters/README.md
+
+# Local Secrets & Environment Files
+.env
+.env.*
+!.env.example
+
+# VectorDB & Runtime Security Artifacts
+*.vec
+*.idx
+*.meta
+examples/MadarAegis/data/*
+!examples/MadarAegis/data/.gitkeep
+
+# Compiled Object Files & Build Intermediates
 *.obj
 *.o
 *.ilk
@@ -25,13 +43,27 @@ dist/
 *.manifest
 *.res
 *.bin
+*.tlog
+*.lastbuildstate
+*.ipdb
+*.iobj
+*.pch
 
+# Compiled Binaries & Libraries (Windows + Linux/macOS)
 *.exe
 *.dll
 *.exp
 *.lib
+*.so
+*.dylib
+*.a
 
-# Retain essential scripts/data in bin
+# CMake Intermediates (do NOT ignore bare build/ because language/build/ holds build scripts)
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+
+# Retain essential scripts/data in bin & examples
 !/bin/*.ring
 !/bin/*.bat
 !/bin/*.sh
@@ -56,12 +88,12 @@ dist/
 *.bak
 *.orig
 
-# Python artifacts
+# Python / Jupyter / Node artifacts
 __pycache__/
 *.pyc
-
-# Local Test Adapters
-adapters/test_stability/
+.pytest_cache/
+.ipynb_checkpoints/
+node_modules/
 
 # OS Generated Files
 Thumbs.db
