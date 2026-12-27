@@ -1,0 +1,8 @@
+data/reports/
+data/aegis_scan_audit.log
+data/.aegis_secret
+data/aegis_state.json
+data/aegis_episodic.*
+data/aegis_lessons.json
+data/aegis_purple_report.sarif
+tmp_*

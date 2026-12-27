@@ -95,6 +95,8 @@ func main() {
     oServer.route(:Get,  "/_aegis/callback/.*",    :handleCallbackNonce)
     oServer.route(:Get,  "/_aegis/callback",       :handleCallbackNonce)
     oServer.route(:Post, "/_aegis/purple",         :handlePurpleAudit)
+    oServer.route(:Post, "/_aegis/assess",         :handleAuthorizedAssess)
+    oServer.route(:Get,  "/_aegis/reports/.*",     :handleReportDownload)
     oServer.route(:Post, "/_aegis/config",         :handleConfig)
     oServer.route(:Post, "/_aegis/gates/remove",   :handleRemoveGate)
     oServer.route(:Get,  "/favicon.ico", func {
@@ -410,6 +412,76 @@ func handleSimulate() {
     oServer.setContent(cJson, "application/json")
 }
 
+func handleAuthorizedAssess() {
+    if not verifyAegisSecret() { return }
+    cBody = trim(oServer.request().body())
+    aReq  = []
+    try { aReq = json_decode(cBody) catch }
+    cTarget   = getJsonStr(aReq, "target", "http://127.0.0.1:" + nServerPort)
+    cScopeStr = getJsonStr(aReq, "scope", "")
+    cAuthNote = getJsonStr(aReq, "auth_note", "")
+    bAuth     = (getJsonNum(aReq, "authorized", 0) = 1)
+    cProfile  = getJsonStr(aReq, "profile", "standard")
+    bHeadless = (getJsonNum(aReq, "headless", 0) = 1)
+    cTokA     = getJsonStr(aReq, "token_a", "")
+    cTokB     = getJsonStr(aReq, "token_b", "")
+    cCanA     = getJsonStr(aReq, "canary_a", "")
+
+    if len(cScopeStr) > 0 {
+        aRules = split(cScopeStr, ",")
+        aClean = []
+        for cR in aRules {
+            cTr = trim(cR)
+            if len(cTr) > 0 { aClean + cTr }
+        }
+        if len(aClean) > 0 { oApp.oProber.oScope.setAllowedHosts(aClean) }
+    }
+    oApp.oProber.oScope.setAuthorization(bAuth, cAuthNote)
+    aAuthCfg = [:token_a = cTokA, :token_b = cTokB, :canary_a = cCanA]
+
+    oRes = oApp.oProber.runAuthorizedAssessment(oApp, cTarget, aAuthCfg, cProfile, bHeadless, "data/reports")
+    oApp.savePersistentState()
+
+    if oRes[:status] = "DENIED" {
+        oServer.response().setStatus(403)
+        oServer.setContent('{"status":"denied","reason":"' + escSJson(oRes[:reason]) + '"}', "application/json")
+        return
+    }
+    cJson = '{"status":"ok","crawled_endpoints":' + oRes[:crawled_endpoints] +
+            ',"requests_sent":' + oRes[:requests_sent] +
+            ',"proven_count":' + oRes[:proven_count] +
+            ',"shielded_count":' + oRes[:shielded_count] +
+            ',"report_html":"' + escSJson(oRes[:report_html]) +
+            '","report_md":"' + escSJson(oRes[:report_md]) +
+            '","sarif_path":"' + escSJson(oRes[:sarif_path]) + '"}'
+    oServer.response().setStatus(200)
+    oServer.setContent(cJson, "application/json")
+}
+
+func handleReportDownload() {
+    if not verifyAegisSecret() { return }
+    cPath = lower(oServer.request().path())
+    cFile = "data/reports/report.json"
+    cCT   = "application/json"
+    if substr(cPath, "/html") > 0 {
+        cFile = "data/reports/report.html"
+        cCT   = "text/html; charset=utf-8"
+    elseif substr(cPath, "/md") > 0
+        cFile = "data/reports/report.md"
+        cCT   = "text/markdown; charset=utf-8"
+    elseif substr(cPath, "/sarif") > 0
+        cFile = "data/reports/report.sarif"
+        cCT   = "application/json"
+    }
+    if not fexists(cFile) {
+        oServer.response().setStatus(404)
+        oServer.setContent('{"status":"error","message":"Report not generated yet"}', "application/json")
+        return
+    }
+    oServer.response().setStatus(200)
+    oServer.setContent(read(cFile), cCT)
+}
+
 func handleCopilot() {
     if not verifyAegisSecret() { return }
     cBody = trim(oServer.request().body())
@@ -697,6 +769,21 @@ func buildWarRoomHTML() {
            '<button class="act warn" id="btnRunFuzz">Run Evolutionary Fuzz</button>' +
            '<button class="act" id="btnPurpleScan">Run Proof Scan (Purple Audit)</button>' +
            '<pre id="hypOut">Run a proactive self-audit, evolutionary fuzz, or proof-based purple scan.</pre></div>' +
+           '<div class="card"><h2>Authorized Target Assessment (HTTPS / Wildcards / Headless DOM / Reports)</h2>' +
+           '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">' +
+           '<input id="asTarget" placeholder="https://staging.example.com or http://127.0.0.1:3000" style="width:280px"/>' +
+           '<input id="asScope" placeholder="Scope: 127.0.0.1,*.example.com,!payments.example.com" style="width:280px"/>' +
+           '<select id="asProfile"><option value="standard">Standard</option><option value="quick">Quick</option><option value="full">Full</option></select>' +
+           '<label style="font-size:12px;display:flex;align-items:center;gap:4px;"><input type="checkbox" id="asAuth"/> Authorized</label>' +
+           '<label style="font-size:12px;display:flex;align-items:center;gap:4px;"><input type="checkbox" id="asHeadless"/> Headless DOM XSS</label></div>' +
+           '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">' +
+           '<input id="asNote" placeholder="Authorization note (e.g. Written pentest approval #123)" style="width:280px"/>' +
+           '<input id="asTokA" placeholder="Token A (optional)" style="width:140px"/>' +
+           '<input id="asTokB" placeholder="Token B (optional)" style="width:140px"/>' +
+           '<input id="asCanA" placeholder="Canary A (optional)" style="width:140px"/>' +
+           '<button class="act" id="btnRunAssess">Run Authorized Assessment</button></div>' +
+           '<div style="margin-bottom:6px;"><button class="act chip" id="btnRepHtml">Export HTML</button><button class="act chip" id="btnRepMd">Export MD</button><button class="act chip" id="btnRepSarif">Export SARIF</button><button class="act chip" id="btnRepJson">Export JSON</button></div>' +
+           '<pre id="assessOut">Configure explicit scope &amp; authorization before scanning non-loopback targets.</pre></div>' +
            '<div class="card"><h2>Scan Target IP ([M1] Active Discovery)</h2>' +
            '<input id="scanIp" value="127.0.0.1" placeholder="Target IP (e.g. 127.0.0.1)" style="width:220px"/> ' +
            '<button class="act sec" id="btnScanIp">Scan IP</button><pre id="scanOut">Enter a local or LAN IP to probe common ports and update [M1] &amp; ImmunityTickets.</pre></div>' +
@@ -768,6 +855,12 @@ func buildWarRoomHTML() {
            'document.getElementById("btnDeepAudit").onclick=async()=>{bBusy=true;document.getElementById("hypOut").textContent="Running Deep Proactive Audit...";try{const j=await api("/_aegis/audit?deep=1","POST",{});const lines=(j.tickets||[]).map(t=>`${t.id} [${t.severity}] ${t.weakness_type||t.target} | Hyp: ${t.attack_hypothesis} | Gate: ${t.recommended_gate} | ${j.vaccine_status||"Vaccinated"}`);document.getElementById("hypOut").textContent=lines.length?lines.join("\n"):"Topology hardened (0 open tickets)";}finally{bBusy=false;refresh(true);}};' +
            'document.getElementById("btnRunFuzz").onclick=async()=>{bBusy=true;document.getElementById("hypOut").textContent="Running [M5] Evolutionary Mutator...";try{const j=await api("/_aegis/fuzz","POST",{});document.getElementById("hypOut").textContent=`Evolutionary Fuzz: Tested=${j.tested} | Bypasses Found=${j.bypasses_found} | Auto-Vaccinated=${j.vaccinated}`;}finally{bBusy=false;refresh(true);}};' +
            'document.getElementById("btnPurpleScan").onclick=async()=>{bBusy=true;document.getElementById("hypOut").textContent="Running Proof-Based Purple-Team Scan...";try{const j=await api("/_aegis/purple","POST",{});const lines=(j.findings||[]).map(f=>`[PROVEN] ${f.playbook} (${f.severity}) ${f.endpoint} -> ${f.shield_status} | ${f.evidence}`);document.getElementById("hypOut").textContent=`Crawled=${j.crawled_endpoints} | Requests=${j.requests_sent} | Proven=${j.proven_count} | Shielded=${j.shielded_count} | SARIF=${j.sarif_path}\n`+(lines.length?lines.join("\n"):"No proven vulnerabilities on scoped target.");}finally{bBusy=false;refresh(true);}};' +
+           'document.getElementById("btnRunAssess").onclick=async()=>{bBusy=true;document.getElementById("assessOut").textContent="Running Authorized Assessment...";try{const j=await api("/_aegis/assess","POST",{target:document.getElementById("asTarget").value,scope:document.getElementById("asScope").value,profile:document.getElementById("asProfile").value,authorized:document.getElementById("asAuth").checked?1:0,headless:document.getElementById("asHeadless").checked?1:0,auth_note:document.getElementById("asNote").value,token_a:document.getElementById("asTokA").value,token_b:document.getElementById("asTokB").value,canary_a:document.getElementById("asCanA").value});document.getElementById("assessOut").textContent=j.status==="ok"?`Done: Crawled=${j.crawled_endpoints} | Proven=${j.proven_count} | Shielded=${j.shielded_count} | Reports: ${j.report_html}, ${j.report_md}, ${j.sarif_path}`:"Denied: "+(j.reason||j.message||"Unauthorized");}finally{bBusy=false;refresh(true);}};' +
+           'function openReport(fmt){window.open(`/_aegis/reports/${fmt}?secret=${encodeURIComponent(sec)}`,"_blank");}' +
+           'document.getElementById("btnRepHtml").onclick=()=>openReport("html");' +
+           'document.getElementById("btnRepMd").onclick=()=>openReport("md");' +
+           'document.getElementById("btnRepSarif").onclick=()=>openReport("sarif");' +
+           'document.getElementById("btnRepJson").onclick=()=>openReport("json");' +
            'document.getElementById("btnUnattacked").onclick=async()=>{bBusy=true;document.getElementById("hypOut").textContent="Synthesizing Zero-Day hypothesis on Z0_Support_Chat -> AI_Responder -> Z3_Refund_API...";try{const j=await api("/_aegis/simulate","POST",{type:"unattacked_hypothesis"});document.getElementById("hypOut").textContent=j.summary||JSON.stringify(j);}finally{bBusy=false;refresh(true);}};' +
            'async function loadMemory(){const j=await api("/_aegis/memory");const mb=document.getElementById("memBody");clr(mb);(j.episodes||[]).forEach(ep=>{const tr=document.createElement("tr");[ep.id,ep.kind,ep.intent,Number(ep.confidence).toFixed(2),ep.hit_count].forEach(v=>{const td=document.createElement("td");td.textContent=v;tr.appendChild(td);});const tdAct=document.createElement("td");if(!ep.is_hard_negative){const bp=document.createElement("button");bp.className="act sec";bp.textContent="Promote HN";bp.onclick=async()=>{await api("/_aegis/memory/promote","POST",{id:ep.id});loadMemory();refresh(true);};tdAct.appendChild(bp);}const bd=document.createElement("button");bd.className="act warn";bd.textContent="Delete";bd.onclick=async()=>{await api("/_aegis/memory/delete","POST",{id:ep.id});loadMemory();refresh(true);};tdAct.appendChild(bd);tr.appendChild(tdAct);mb.appendChild(tr);});}' +
            'document.getElementById("btnLoadMem").onclick=()=>loadMemory();' +

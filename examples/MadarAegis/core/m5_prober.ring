@@ -10,6 +10,8 @@
 
 load "stdlibcore.ring"
 load "httplib.ring"
+load "libcurl.ring"
+load "htmllib.ring"
 load "ringregex.ring"
 load "simplejson.ring"
 
@@ -23,7 +25,11 @@ class PlaybookRegistry {
     }
 
     func loadFromDir(cDir) {
-        aNames = ["ssrf.json", "path_traversal.json", "idor.json", "sqli_timing.json", "xss_reflect.json", "prompt_injection.json"]
+        aNames = [
+            "ssrf.json", "path_traversal.json", "idor.json", "sqli_timing.json",
+            "xss_reflect.json", "prompt_injection.json", "sensitive_files.json",
+            "open_redirect.json", "cors_misconfig.json", "cookies_headers.json", "dom_xss.json"
+        ]
         aPrefixes = [cDir + "/", "../" + cDir + "/"]
         for cPre in aPrefixes {
             if fexists(cPre + "ssrf.json") {
@@ -190,13 +196,16 @@ class LessonsStore {
 
 class ScopeGuard {
 
-    aAllowedHosts   = ["127.0.0.1:3000", "127.0.0.1:8095"]
-    nMaxRequests    = 80
-    nMaxRps         = 20
-    nRequestCount   = 0
-    nConsec5xx      = 0
-    bAborted        = false
-    cAbortReason    = ""
+    aAllowedHosts      = ["127.0.0.1", "localhost", "127.0.0.1:3000", "127.0.0.1:8095"]
+    nMaxRequests       = 120
+    nMaxRps            = 20
+    nRequestCount      = 0
+    nConsec5xx         = 0
+    bAborted           = false
+    cAbortReason       = ""
+    bAuthorized        = false
+    cAuthorizationNote = ""
+    cAuditLogPath      = "data/aegis_scan_audit.log"
 
     func init(aHosts = []) {
         if islist(aHosts) and len(aHosts) > 0 {
@@ -216,6 +225,62 @@ class ScopeGuard {
         aAllowedHosts = aHosts
     }
 
+    func setAuthorization(bAuth, cNote = "") {
+        bAuthorized        = bAuth
+        cAuthorizationNote = trim("" + cNote)
+    }
+
+    func loadScopePolicy(cScopeFile = "data/aegis_scope.json") {
+        if not fexists(cScopeFile) { return false }
+        try {
+            oData = json_decode(read(cScopeFile))
+            if not islist(oData) { return false }
+            for item in oData {
+                if islist(item) and len(item) >= 2 {
+                    cK = lower("" + item[1])
+                    if cK = "allowed_targets" and islist(item[2]) {
+                        aAllowedHosts = item[2]
+                    elseif cK = "authorized"
+                        bAuthorized = (item[2] = true or item[2] = 1 or lower("" + item[2]) = "__json_true__")
+                    elseif cK = "authorization_note"
+                        cAuthorizationNote = "" + item[2]
+                    elseif cK = "max_rps"
+                        nMaxRps = 0 + item[2]
+                    }
+                }
+            }
+            return true
+        catch
+        }
+        return false
+    }
+
+    func saveScopePolicy(cScopeFile = "data/aegis_scope.json") {
+        ensureScopeDir(cScopeFile)
+        cTargets = "["
+        for i = 1 to len(aAllowedHosts) {
+            if i > 1 { cTargets += "," }
+            cTargets += '"' + escScopeStr(aAllowedHosts[i]) + '"'
+        }
+        cTargets += "]"
+        cAuthBool = "false"
+        if bAuthorized { cAuthBool = "true" }
+        cJson = '{"allowed_targets":' + cTargets + ',"authorized":' + cAuthBool + ',"authorization_note":"' + escScopeStr(cAuthorizationNote) + '","max_rps":' + nMaxRps + '}'
+        write(cScopeFile, cJson)
+        return true
+    }
+
+    func logScanAudit(cLine) {
+        ensureScopeDir(cAuditLogPath)
+        cEntry = "[" + nanotime() + "] " + cLine + nl
+        try {
+            cPrev = ""
+            if fexists(cAuditLogPath) { cPrev = read(cAuditLogPath) }
+            write(cAuditLogPath, cPrev + cEntry)
+        catch
+        }
+    }
+
     func extractHostPort(cUrl) {
         cWork = trim("" + cUrl)
         cLow  = lower(cWork)
@@ -231,11 +296,78 @@ class ScopeGuard {
         return lower(trim(cWork))
     }
 
+    func stripPort(cHostPort) {
+        nCol = substr(cHostPort, ":")
+        if nCol > 0 { return left(cHostPort, nCol - 1) }
+        return cHostPort
+    }
+
+    func isLoopbackHost(cHostOrPort) {
+        cH = stripPort(lower(trim(cHostOrPort)))
+        return cH = "127.0.0.1" or cH = "localhost" or cH = "::1"
+    }
+
+    func isMetadataDenied(cHostOrPort) {
+        cH = stripPort(lower(trim(cHostOrPort)))
+        return cH = "169.254.169.254" or cH = "metadata.google.internal"
+    }
+
+    func matchesRule(cHostPort, cRule) {
+        cR = lower(trim("" + cRule))
+        if len(cR) = 0 { return false }
+        if cR = cHostPort { return true }
+        cHostOnly = stripPort(cHostPort)
+        if cR = cHostOnly { return true }
+        if left(cR, 2) = "*." {
+            cSuffix = substr(cR, 2)   # ".domain.com"
+            if len(cHostOnly) > len(cSuffix) and right(cHostOnly, len(cSuffix)) = cSuffix {
+                return true
+            }
+        }
+        if substr(cR, "/") > 0 {
+            return matchCIDR(cHostOnly, cR)
+        }
+        return false
+    }
+
+    func requireAuthorization(cTargetUrl) {
+        cHostPort = extractHostPort(cTargetUrl)
+        if isMetadataDenied(cHostPort) {
+            return [:allowed = false, :reason = "HARD_DENIED_METADATA_TARGET"]
+        }
+        if not isHostAllowed(cTargetUrl) {
+            return [:allowed = false, :reason = "OUT_OF_SCOPE_HOST"]
+        }
+        if not isLoopbackHost(cHostPort) {
+            if not bAuthorized or len(trim(cAuthorizationNote)) = 0 {
+                return [:allowed = false, :reason = "AUTHORIZATION_REQUIRED"]
+            }
+        }
+        return [:allowed = true, :reason = "OK"]
+    }
+
     func isHostAllowed(cUrlOrHost) {
-        cHost = extractHostPort(cUrlOrHost)
-        if len(cHost) = 0 { return true }   # Relative path on scoped target
-        for cAllowed in aAllowedHosts {
-            if lower(trim(cAllowed)) = cHost { return true }
+        cHostPort = extractHostPort(cUrlOrHost)
+        if len(cHostPort) = 0 { return true }   # Relative path on scoped target
+        if isMetadataDenied(cHostPort) { return false }
+
+        # Evaluate !exclude negation rules first
+        for cRule in aAllowedHosts {
+            cTrim = trim("" + cRule)
+            if left(cTrim, 1) = "!" {
+                cNeg = substr(cTrim, 2)
+                if matchesRule(cHostPort, cNeg) {
+                    return false
+                }
+            }
+        }
+
+        for cRule in aAllowedHosts {
+            cTrim = trim("" + cRule)
+            if left(cTrim, 1) = "!" { loop }
+            if matchesRule(cHostPort, cTrim) {
+                return true
+            }
         }
         return false
     }
@@ -251,6 +383,9 @@ class ScopeGuard {
         cLowPath = lower(cUrlOrPath)
         if substr(cLowPath, "/delete") > 0 or substr(cLowPath, "/drop") > 0 or substr(cLowPath, "/destroy") > 0 {
             return [:allowed = false, :reason = "BLOCKED_DESTRUCTIVE_PATH"]
+        }
+        if isMetadataDenied(extractHostPort(cUrlOrPath)) {
+            return [:allowed = false, :reason = "HARD_DENIED_METADATA_TARGET"]
         }
         if not isHostAllowed(cUrlOrPath) {
             return [:allowed = false, :reason = "OUT_OF_SCOPE_HOST"]
@@ -281,6 +416,57 @@ class ScopeGuard {
             nConsec5xx = 0
         }
         return true
+    }
+
+    private
+
+    func ipToInt(cIp) {
+        aParts = split(trim(cIp), ".")
+        if len(aParts) != 4 { return -1 }
+        nRes = 0
+        for p in aParts {
+            for j = 1 to len(p) {
+                nA = ascii(p[j])
+                if nA < 48 or nA > 57 { return -1 }
+            }
+            nOct = 0 + p
+            if nOct < 0 or nOct > 255 { return -1 }
+            nRes = (nRes * 256) + nOct
+        }
+        return nRes
+    }
+
+    func matchCIDR(cIp, cCidr) {
+        nSl = substr(cCidr, "/")
+        if nSl <= 1 { return false }
+        cNet  = left(cCidr, nSl - 1)
+        nBits = 0 + substr(cCidr, nSl + 1)
+        if nBits < 0 or nBits > 32 { return false }
+        nIpVal  = ipToInt(cIp)
+        nNetVal = ipToInt(cNet)
+        if nIpVal < 0 or nNetVal < 0 { return false }
+        nDiv = pow(2, 32 - nBits)
+        return floor(nIpVal / nDiv) = floor(nNetVal / nDiv)
+    }
+
+    func escScopeStr(cStr) {
+        cOut = substr("" + cStr, "\", "\\")
+        return substr(cOut, '"', '\"')
+    }
+
+    func ensureScopeDir(cPath) {
+        nSlash = 0
+        for i = len(cPath) to 1 step -1 {
+            if cPath[i] = "/" or cPath[i] = "\" { nSlash = i  exit }
+        }
+        if nSlash > 1 {
+            cDir = left(cPath, nSlash - 1)
+            if iswindows() {
+                try { system('mkdir "' + cDir + '" >nul 2>nul') catch }
+            else
+                try { system('mkdir -p "' + cDir + '" >/dev/null 2>&1') catch }
+            }
+        }
     }
 }
 
@@ -525,6 +711,7 @@ class ProofBasedProber {
     oPlaybooks     = NULL
     oLessons       = NULL
     oCrawler       = NULL
+    oBrowser       = NULL
     oTransport     = NULL
     aCallbacks     = []
     nNonceSeq      = 0
@@ -536,6 +723,7 @@ class ProofBasedProber {
         oPlaybooks = new PlaybookRegistry(cPlaybooksDir)
         oLessons   = new LessonsStore(cLessonsPath)
         oCrawler   = new ActiveSurfaceCrawler(24)
+        oBrowser   = new HeadlessBrowserOracle()
         oTransport = NULL
         aCallbacks = []
         nNonceSeq  = 0
@@ -635,6 +823,21 @@ class ProofBasedProber {
                 if oF != NULL { aProven + oF }
             elseif cPbId = "prompt_injection"
                 oF = provePromptInjection(cBaseUrl, oSurfaceEp[:path], cParam, oPb)
+                if oF != NULL { aProven + oF }
+            elseif cPbId = "sensitive_files"
+                aSFs = proveSensitiveFiles(cBaseUrl, oPb)
+                for oSF in aSFs { aProven + oSF }
+            elseif cPbId = "open_redirect"
+                oF = proveOpenRedirect(cBaseUrl, oSurfaceEp[:path], cParam, oPb)
+                if oF != NULL { aProven + oF }
+            elseif cPbId = "cors_misconfig"
+                oF = proveCORSMisconfig(cBaseUrl, oSurfaceEp[:path], oPb)
+                if oF != NULL { aProven + oF }
+            elseif cPbId = "cookies_headers"
+                aCHs = proveCookiesAndHeaders(cBaseUrl, oSurfaceEp[:path], oPb)
+                for oCH in aCHs { aProven + oCH }
+            elseif cPbId = "dom_xss" and oBrowser != NULL and oBrowser.isAvailable()
+                oF = oBrowser.probeDOMXSS(cBaseUrl, oSurfaceEp[:path], cParam, self)
                 if oF != NULL { aProven + oF }
             }
             if oScope.bAborted { exit }
@@ -828,6 +1031,180 @@ class ProofBasedProber {
         return NULL
     }
 
+    func proveSensitiveFiles(cBaseUrl, oPb = NULL) {
+        aHits = []
+        aFiles = [
+            ["/.env", "DB_PASSWORD="],
+            ["/.env", "APP_KEY="],
+            ["/.git/HEAD", "ref: refs/heads/"],
+            ["/swagger.json", '"openapi"'],
+            ["/backup.zip", "PK"]
+        ]
+        aSeenPaths = []
+        for aPair in aFiles {
+            cFp = aPair[1]
+            cMk = aPair[2]
+            if listContainsSimple(aSeenPaths, cFp) { loop }
+            oRes = sendHttp("GET", cBaseUrl, cFp, [], "")
+            if oRes[:aborted] { return aHits }
+            if oRes[:status] = 200 and substr("" + oRes[:body], cMk) > 0 {
+                aSeenPaths + cFp
+                aHits + makeFinding("sensitive_files", "CRITICAL", cFp, "path", cFp, f"Sensitive file {cFp} exposed (marker '{cMk}')", oPb)
+            }
+        }
+        return aHits
+    }
+
+    func proveOpenRedirect(cBaseUrl, cPath, cParam, oPb = NULL) {
+        cUseParam = cParam
+        if len(cUseParam) = 0 or cUseParam = "q" { cUseParam = "next" }
+        cEvil  = "https://evil.example/"
+        cProbe = f"{cPath}?{cUseParam}={cEvil}"
+        oRes   = sendHttp("GET", cBaseUrl, cProbe, [], "")
+        if oRes[:status] >= 300 and oRes[:status] < 400 {
+            cLoc = lower(getHdr(oRes[:headers], "Location"))
+            if left(cLoc, len(cEvil)) = cEvil {
+                return makeFinding("open_redirect", "MEDIUM", cPath, cUseParam, cProbe, f"3xx Location header redirected to external {cEvil}", oPb)
+            }
+        }
+        return NULL
+    }
+
+    func proveCORSMisconfig(cBaseUrl, cPath, oPb = NULL) {
+        cEvil = "https://evil.example"
+        oRes  = sendHttp("GET", cBaseUrl, cPath, [["Origin", cEvil]], "")
+        if oRes[:status] >= 200 and oRes[:status] < 400 {
+            cACAO = lower(getHdr(oRes[:headers], "Access-Control-Allow-Origin"))
+            cACAC = lower(getHdr(oRes[:headers], "Access-Control-Allow-Credentials"))
+            if (cACAO = cEvil or cACAO = "*") and cACAC = "true" {
+                return makeFinding("cors_misconfig", "HIGH", cPath, "Origin", f"Origin: {cEvil}", f"Reflected ACAO={cACAO} with ACAC=true", oPb)
+            }
+        }
+        return NULL
+    }
+
+    func proveCookiesAndHeaders(cBaseUrl, cPath, oPb = NULL) {
+        aHits = []
+        oRes  = sendHttp("GET", cBaseUrl, cPath, [], "")
+        if oRes[:status] <= 0 or oRes[:status] >= 500 { return aHits }
+
+        cSetCookie = lower(getHdr(oRes[:headers], "Set-Cookie"))
+        if len(cSetCookie) > 0 {
+            if substr(cSetCookie, "httponly") = 0 or substr(cSetCookie, "samesite") = 0 {
+                aHits + makeFinding("cookies_headers", "MEDIUM", cPath, "Set-Cookie", cPath, "Session cookie missing HttpOnly or SameSite attribute", oPb)
+            }
+        }
+        cXCTO = getHdr(oRes[:headers], "X-Content-Type-Options")
+        cXFO  = getHdr(oRes[:headers], "X-Frame-Options")
+        cCSP  = getHdr(oRes[:headers], "Content-Security-Policy")
+        if len(cXCTO) = 0 and len(cXFO) = 0 and len(cCSP) = 0 {
+            aHits + makeFinding("cookies_headers", "LOW", cPath, "Headers", cPath, "Missing CSP, X-Frame-Options, and X-Content-Type-Options headers", oPb)
+        }
+        return aHits
+    }
+
+    func runAuthorizedAssessment(oApp, cTargetBaseUrl, aAuthConfig = [], cProfile = "standard", bHeadlessDOM = false, cReportsDir = "data/reports") {
+        oAuthChk = oScope.requireAuthorization(cTargetBaseUrl)
+        if not oAuthChk[:allowed] {
+            oScope.logScanAudit(f"DENIED target={cTargetBaseUrl} reason={oAuthChk[:reason]}")
+            return [
+                :status            = "DENIED",
+                :reason            = oAuthChk[:reason],
+                :crawled_endpoints = 0,
+                :requests_sent     = 0,
+                :proven_count      = 0,
+                :shielded_count    = 0,
+                :findings          = []
+            ]
+        }
+
+        oScope.logScanAudit(f"START target={cTargetBaseUrl} profile={cProfile} auth_note={oScope.cAuthorizationNote}")
+        oRes = runPurpleVerification(oApp, cTargetBaseUrl, aAuthConfig, cReportsDir + "/report.sarif")
+
+        if bHeadlessDOM and oBrowser != NULL and oBrowser.isAvailable() {
+            oDomHit = oBrowser.probeDOMXSS(cTargetBaseUrl, "/", "q", self)
+            if oDomHit != NULL {
+                oRes[:findings] + oDomHit
+                oRes[:proven_count] = len(oRes[:findings])
+            }
+        }
+
+        oReports = exportAllReports(oRes[:findings], [
+            :target            = cTargetBaseUrl,
+            :profile           = cProfile,
+            :crawled_endpoints = oRes[:crawled_endpoints],
+            :requests_sent     = oRes[:requests_sent],
+            :shielded_count    = oRes[:shielded_count]
+        ], cReportsDir)
+        oRes[:status]      = "OK"
+        oRes[:report_html] = oReports[:html]
+        oRes[:report_md]   = oReports[:md]
+        oRes[:report_json] = oReports[:json]
+        oRes[:sarif_path]  = oReports[:sarif]
+        oScope.logScanAudit(f"DONE target={cTargetBaseUrl} proven={oRes[:proven_count]} shielded={oRes[:shielded_count]}")
+        return oRes
+    }
+
+    func exportAllReports(aFindings, oMeta, cReportsDir = "data/reports") {
+        cSarifPath = cReportsDir + "/report.sarif"
+        cJsonPath  = cReportsDir + "/report.json"
+        cMdPath    = cReportsDir + "/report.md"
+        cHtmlPath  = cReportsDir + "/report.html"
+
+        exportSARIF(aFindings, cSarifPath)
+
+        # JSON Report
+        cFJson = "["
+        for i = 1 to len(aFindings) {
+            oF = aFindings[i]
+            if i > 1 { cFJson += "," }
+            cFJson += '{"playbook":"' + escSrf(oF[:playbook]) +
+                      '","severity":"' + escSrf(oF[:severity]) +
+                      '","endpoint":"' + escSrf(oF[:endpoint]) +
+                      '","param":"' + escSrf(oF[:param]) +
+                      '","poc":"' + escSrf(oF[:poc]) +
+                      '","evidence":"' + escSrf(oF[:evidence]) +
+                      '","recommended_gate":"' + escSrf(oF[:recommended_gate]) +
+                      '","shield_status":"' + escSrf(oF[:shield_status]) + '"}'
+        }
+        cFJson += "]"
+        cJsonDoc = '{"target":"' + escSrf(pbStr(oMeta, "target", "")) +
+                   '","profile":"' + escSrf(pbStr(oMeta, "profile", "standard")) +
+                   '","proven_count":' + len(aFindings) +
+                   ',"findings":' + cFJson + '}'
+        write(cJsonPath, cJsonDoc)
+
+        # Markdown Report
+        cMd = "# MadarAegis Authorized Security Assessment Report" + nl + nl +
+              "- **Target:** `" + pbStr(oMeta, "target", "") + "`" + nl +
+              "- **Profile:** `" + pbStr(oMeta, "profile", "standard") + "`" + nl +
+              "- **Proven Findings:** " + len(aFindings) + nl + nl +
+              "## Findings" + nl + nl
+        for i = 1 to len(aFindings) {
+            oF = aFindings[i]
+            cMd += f"### {i}. [{oF[:severity]}] {oF[:playbook]} (`{oF[:endpoint]}`)" + nl +
+                   f"- **Evidence:** {oF[:evidence]}" + nl +
+                   f"- **PoC:** `{oF[:poc]}`" + nl +
+                   f"- **Recommended Gate:** `{oF[:recommended_gate]}`" + nl +
+                   f"- **Shield Status:** {oF[:shield_status]}" + nl + nl
+        }
+        write(cMdPath, cMd)
+
+        # HTML Report via HTMLLib (HTMLWriter)
+        oDoc = new HTMLWriter()
+        oDoc.setTitle("MadarAegis Assessment Report")
+        oDoc.addHeading(1, "MadarAegis Authorized Security Assessment")
+        oDoc.addParagraph("Target: " + pbStr(oMeta, "target", "") + " | Profile: " + pbStr(oMeta, "profile", "standard") + " | Proven Findings: " + len(aFindings))
+        aRows = [["Severity", "Playbook", "Endpoint", "Evidence", "Recommended Gate", "Status"]]
+        for oF in aFindings {
+            aRows + [oF[:severity], oF[:playbook], oF[:endpoint], oF[:evidence], oF[:recommended_gate], oF[:shield_status]]
+        }
+        oDoc.addTable(aRows)
+        write(cHtmlPath, oDoc.render())
+
+        return [:sarif = cSarifPath, :json = cJsonPath, :md = cMdPath, :html = cHtmlPath]
+    }
+
     /*
     * Function: runPurpleVerification
     * Description: 1) Crawls & probes raw target (BEFORE),
@@ -947,6 +1324,41 @@ class ProofBasedProber {
     private
 
     func sendLiveHttp(cMethod, cBaseUrl, cPath, aHeaders, cBody) {
+        cFullUrl = cBaseUrl + cPath
+        if left(cPath, 1) != "/" { cFullUrl = cBaseUrl + "/" + cPath }
+        bUseCurl = (left(lower(cBaseUrl), 8) = "https://") or (islist(aHeaders) and len(aHeaders) > 0)
+
+        if bUseCurl {
+            try {
+                oCurl = curl_easy_init()
+                curl_easy_setopt(oCurl, CURLOPT_URL, cFullUrl)
+                curl_easy_setopt(oCurl, CURLOPT_TIMEOUT, 10)
+                curl_easy_setopt(oCurl, CURLOPT_FOLLOWLOCATION, 0)
+                curl_easy_setopt(oCurl, CURLOPT_HEADER, 1)
+                if upper(cMethod) = "POST" {
+                    curl_easy_setopt(oCurl, CURLOPT_POST, 1)
+                    curl_easy_setopt(oCurl, CURLOPT_POSTFIELDS, cBody)
+                }
+                if islist(aHeaders) and len(aHeaders) > 0 {
+                    aHdrLines = []
+                    for h in aHeaders {
+                        if islist(h) and len(h) >= 2 {
+                            aHdrLines + ("" + h[1] + ": " + h[2])
+                        }
+                    }
+                    if len(aHdrLines) > 0 {
+                        curl_easy_setopt(oCurl, CURLOPT_HTTPHEADER, aHdrLines)
+                    }
+                }
+                cRawResp = curl_easy_perform_silent(oCurl)
+                nCode    = curl_getResponseCode(oCurl)
+                curl_easy_cleanup(oCurl)
+                return parseRawCurlResponse(nCode, cRawResp)
+            catch
+            }
+            return [:status = 0, :body = "", :headers = [], :latency_ms = 0.0]
+        }
+
         try {
             cHostPort = oScope.extractHostPort(cBaseUrl)
             oCli = new Client(cHostPort)
@@ -958,17 +1370,45 @@ class ProofBasedProber {
             }
             if oRes.is_valid() {
                 aHdrs = []
-                if len(oRes.get_header_value("Content-Type")) > 0 {
-                    aHdrs + ["Content-Type", oRes.get_header_value("Content-Type")]
-                }
-                if len(oRes.get_header_value("Content-Security-Policy")) > 0 {
-                    aHdrs + ["Content-Security-Policy", oRes.get_header_value("Content-Security-Policy")]
+                aCheckNames = ["Content-Type", "Content-Security-Policy", "Location", "Access-Control-Allow-Origin", "Access-Control-Allow-Credentials", "Set-Cookie", "X-Content-Type-Options", "X-Frame-Options"]
+                for cHN in aCheckNames {
+                    cHV = oRes.get_header_value(cHN)
+                    if len(cHV) > 0 { aHdrs + [cHN, cHV] }
                 }
                 return [:status = oRes.status(), :body = oRes.body(), :headers = aHdrs, :latency_ms = 0.0]
             }
         catch
         }
         return [:status = 0, :body = "", :headers = [], :latency_ms = 0.0]
+    }
+
+    func parseRawCurlResponse(nCode, cRaw) {
+        if not isstring(cRaw) { return [:status = nCode, :body = "", :headers = [], :latency_ms = 0.0] }
+        nSep = substr(cRaw, char(13) + char(10) + char(13) + char(10))
+        nSkip = 4
+        if nSep = 0 {
+            nSep = substr(cRaw, nl + nl)
+            nSkip = 2
+        }
+        if nSep = 0 {
+            return [:status = nCode, :body = cRaw, :headers = [], :latency_ms = 0.0]
+        }
+        cHdrBlock = left(cRaw, nSep - 1)
+        cBody     = substr(cRaw, nSep + nSkip)
+        aHdrs     = []
+        aLines    = split(cHdrBlock, nl)
+        for cLn in aLines {
+            nCol = substr(cLn, ":")
+            if nCol > 1 {
+                aHdrs + [trim(left(cLn, nCol - 1)), trim(substr(cLn, nCol + 1))]
+            }
+        }
+        return [:status = nCode, :body = cBody, :headers = aHdrs, :latency_ms = 0.0]
+    }
+
+    func listContainsSimple(aList, cVal) {
+        for x in aList { if x = cVal { return true } }
+        return false
     }
 
     func makeFinding(cPbId, cSev, cEp, cParam, cPoc, cEv, oPb) {

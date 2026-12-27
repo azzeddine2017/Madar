@@ -1,0 +1,10 @@
+{
+  "id": "open_redirect",
+  "name": "Open Redirect Location Proof",
+  "primitive": "BOUNDARY_ESCAPE",
+  "mitre": ["T1190 (Exploit Public-Facing App)", "T1566.002 (Spearphishing Link)"],
+  "param_hints": ["next", "redirect", "url", "return", "goto", "dest"],
+  "endpoint_hints": ["/login", "/redirect", "/auth", "/callback", "/oauth"],
+  "oracle": "REDIRECT_LOCATION_HEADER",
+  "recommended_gate": "Strict_Redirect_Allowlist_Gate"
+}

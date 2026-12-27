@@ -1,0 +1,10 @@
+{
+  "id": "sensitive_files",
+  "name": "Sensitive File & Backup Exposure",
+  "primitive": "BOUNDARY_ESCAPE",
+  "mitre": ["T1552.001 (Credentials In Files)", "T1083 (File & Directory Discovery)"],
+  "param_hints": [],
+  "endpoint_hints": ["/", "/.env", "/.git/HEAD", "/swagger.json"],
+  "oracle": "STRUCTURAL_FILE_EXPOSURE",
+  "recommended_gate": "Static_Sensitive_File_Block_Gate"
+}

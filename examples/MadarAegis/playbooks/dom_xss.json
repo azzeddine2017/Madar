@@ -1,0 +1,10 @@
+{
+  "id": "dom_xss",
+  "name": "Headless Browser DOM XSS Callback Proof",
+  "primitive": "CONTROL_PLANE_CROSSING",
+  "mitre": ["T1059.007 (JavaScript)", "T1190 (Exploit Public-Facing App)"],
+  "param_hints": ["q", "search", "name", "msg", "tab", "view"],
+  "endpoint_hints": ["/", "/search", "/app", "/dashboard"],
+  "oracle": "HEADLESS_DOM_CALLBACK",
+  "recommended_gate": "DOM_Sink_Sanitization_CSP_Gate"
+}

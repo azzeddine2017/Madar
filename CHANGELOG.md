@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [unreleased]
+
+
+  - `[M5]` `DeceptionEngine`, `ProactiveRedTeamer` & **Authorized Target Assessment Engine** (`core/m5_prober.ring`, `core/m5_browser.ring`, `playbooks/`): `CanaryRegistry` (`CANARY_*` 100% leak certainty), context-aware `ShadowSessionRouter` decoys, `SurgicalRevoker`, bounded `AdaptiveTarpit`, `runEvolutionaryFuzz`, `verifyGatesAuthenticity`, `ScopeGuard` policy (`IP`, `CIDR`, `domain`, `*.domain`, `!exclude`, `169.254.169.254` hard deny, `authorized` + `authorization_note` gate, `data/aegis_scan_audit.log`), `libcurl.ring` `https://` transport, `HeadlessBrowserOracle` (`DOM XSS`), 11 modular playbooks (`sensitive_files`, `open_redirect`, `cors_misconfig`, `cookies_headers`, `dom_xss`, `ssrf`, `idor`, `sqli_timing`, `xss_reflect`, `path_traversal`, `prompt_injection`), `POST /_aegis/assess`, and multi-format reports (`report.html` via `HTMLLib`, `report.md`, `report.sarif`, `report.json`).
 
 ## [0.5.0-alpha] - 2026-12-27
 

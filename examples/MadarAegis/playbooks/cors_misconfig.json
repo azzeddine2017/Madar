@@ -1,0 +1,10 @@
+{
+  "id": "cors_misconfig",
+  "name": "CORS Arbitrary Origin + Credentials Proof",
+  "primitive": "CONFUSED_DEPUTY",
+  "mitre": ["T1190 (Exploit Public-Facing App)", "T1557 (Adversary-in-the-Middle)"],
+  "param_hints": [],
+  "endpoint_hints": ["/api/", "/rest/", "/v1/", "/user", "/account"],
+  "oracle": "CORS_ORIGIN_CREDENTIALS",
+  "recommended_gate": "Strict_CORS_Allowlist_Gate"
+}

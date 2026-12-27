@@ -1,0 +1,10 @@
+{
+  "id": "cookies_headers",
+  "name": "Security Headers & Cookie Flags Audit",
+  "primitive": "CONFUSED_DEPUTY",
+  "mitre": ["T1539 (Steal Web Session Cookie)", "T1190 (Exploit Public-Facing App)"],
+  "param_hints": [],
+  "endpoint_hints": ["/", "/login", "/api/"],
+  "oracle": "HEADERS_AND_COOKIES",
+  "recommended_gate": "Security_Headers_Cookie_Hardening_Gate"
+}
