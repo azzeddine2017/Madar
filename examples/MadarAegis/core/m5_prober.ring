@@ -900,7 +900,7 @@ class ProofBasedProber {
 
     /*
     * Function: proveSafeGetApiProbes
-    * Description: Runs read-only GET probes on /api/* endpoints for SQL/DB error
+    * Description: Runs read-only GET probes on /api/ * endpoints for SQL/DB error
     *              leaks, reflected XSS, and structural traversal without mutating data.
     */
     func proveSafeGetApiProbes(cBaseUrl, cPath, aParams = []) {
@@ -1179,9 +1179,21 @@ class ProofBasedProber {
                 }
             }
 
-            # Step 5: Distill Executive Summary (Privacy-Masked)
-            cSumPrompt = "Summarize security assessment for " + cTargetBaseUrl + ": " +
-                         oRes[:proven_count] + " proven findings, " + oRes[:shielded_count] + " shielded."
+            # Step 5: Distill Executive Summary (Privacy-Masked & Strictly Grounded)
+            cFindingsDigest = ""
+            for i = 1 to len(oRes[:findings]) {
+                oFf = oRes[:findings][i]
+                cMaskedEv = oApp.oAIProvider.oMasker.maskText("" + oFf[:evidence], aExtraSecrets)
+                cFindingsDigest += f"[{i}] [{oFf[:severity]}] {oFf[:playbook]} {oFf[:endpoint]} ({oFf[:shield_status]}): {cMaskedEv} | gate={oFf[:recommended_gate]}" + nl
+            }
+            if len(cFindingsDigest) = 0 {
+                cFindingsDigest = "(none - 0 proven vulnerabilities)" + nl
+            }
+            cSumPrompt = "Summarize ONLY the exact findings provided below for " + cTargetBaseUrl +
+                         " (crawled=" + oRes[:crawled_endpoints] + ", proven=" + oRes[:proven_count] + ", shielded=" + oRes[:shielded_count] + "). " +
+                         "NEVER invent vulnerabilities (such as SQLi, XSS, IDOR, CSRF, MFA, or encryption) not explicitly listed. " +
+                         "Respond in plain prose paragraphs without Markdown ### or ** symbols." + nl +
+                         "EXACT PROVEN FINDINGS:" + nl + cFindingsDigest
             oRSum = oApp.oAIProvider.complete("deep", cSumPrompt, aExtraSecrets, 1200)
             if oRSum[:ok] and len(trim(oRSum[:text])) > 0 {
                 cExecSummary = oApp.oAIProvider.oMasker.maskText(trim(oRSum[:text]), aExtraSecrets)
@@ -1333,13 +1345,16 @@ class ProofBasedProber {
         nPurpIdx  = 0
         for i = 1 to len(aAllProven) {
             oF = aAllProven[i]
-            oLessons.recordWin(oF[:playbook], oF[:endpoint], oF[:param], oF[:poc], oF[:recommended_gate], oApp.oM2.oMemory)
 
-            # Replay proven PoC through MadarAegis shield (AFTER)
+            # Replay proven PoC through MadarAegis shield (AFTER) consistently
             cShSess = "S_PURPLE_SHIELD_" + i
             oApp.oM3.clearSession(cShSess)
             oApp.oM5.releaseTrap(cShSess)
-            oShRes = oApp.processEvent(cShSess, oF[:endpoint], oF[:poc], 12.0, false, oApp.mapEndpointToNode(oF[:endpoint]))
+            aShCtx = []
+            if oF[:playbook] = "unauth_sensitive_api" or oF[:playbook] = "idor" {
+                aShCtx = [[:has_auth, false]]
+            }
+            oShRes = oApp.processEvent(cShSess, oF[:endpoint], oF[:poc], 12.0, false, oApp.mapEndpointToNode(oF[:endpoint]), aShCtx)
             bShielded = (oShRes[:action] = "DECEIVE_AND_TRAP" or oShRes[:action] = "CONTAIN_AND_BRIEF" or
                          oShRes[:action] = "GATE_BLOCK_AND_TRAP" or oShRes[:action] = "PREEMPTIVE_BLOCK" or
                          oShRes[:zone] = "ORANGE" or oShRes[:zone] = "RED")
@@ -1369,6 +1384,11 @@ class ProofBasedProber {
             }
             oApp.oM3.clearSession(cShSess)
             oApp.oM5.releaseTrap(cShSess)
+        }
+
+        # Record lessons & vaccinate MadarVectorDB after consistent AFTER verification
+        for oF in aAllProven {
+            oLessons.recordWin(oF[:playbook], oF[:endpoint], oF[:param], oF[:poc], oF[:recommended_gate], oApp.oM2.oMemory)
         }
 
         exportSARIF(aAllProven, cSarifPath)

@@ -8,6 +8,7 @@
 */
 
 load "stdlibcore.ring"
+load "openssllib.ring"
 
 class AegisExecutiveReport {
 
@@ -24,12 +25,82 @@ class AegisExecutiveReport {
     }
 
     func computeDigest(cCanonicalJson) {
+        cPayload = "" + cCanonicalJson
         try {
-            cHash = sha256("" + cCanonicalJson)
-            if isstring(cHash) and len(cHash) >= 32 { return cHash }
+            cHash = sha256(cPayload)
+            if isstring(cHash) and len(cHash) = 64 {
+                return [:is_sha256 = true, :value = lower(cHash)]
+            }
         catch
         }
-        return "sha256-fallback-" + len(cCanonicalJson)
+
+        cTmp = "tmp_aegis_hash_" + floor(clock()) + ".json"
+        write(cTmp, cPayload)
+        cHex = ""
+        try {
+            if iswindows() {
+                cOutFile = cTmp + ".sha"
+                system('certutil -hashfile "' + cTmp + '" SHA256 > "' + cOutFile + '" 2>nul')
+                if fexists(cOutFile) {
+                    aLines = str2list(substr(read(cOutFile), char(13), ""))
+                    remove(cOutFile)
+                    for cLn in aLines {
+                        cClean = lower(trim(substr(cLn, " ", "")))
+                        if len(cClean) = 64 and isHex64(cClean) {
+                            cHex = cClean
+                            exit
+                        }
+                    }
+                }
+            else
+                cOutFile = cTmp + ".sha"
+                system('sha256sum "' + cTmp + '" > "' + cOutFile + '" 2>/dev/null')
+                if fexists(cOutFile) {
+                    cRaw = trim(read(cOutFile))
+                    remove(cOutFile)
+                    if len(cRaw) >= 64 {
+                        cCand = lower(left(cRaw, 64))
+                        if isHex64(cCand) { cHex = cCand }
+                    }
+                }
+            }
+        catch
+        }
+        if fexists(cTmp) { remove(cTmp) }
+        if len(cHex) = 64 {
+            return [:is_sha256 = true, :value = cHex]
+        }
+        return [:is_sha256 = false, :value = "checksum-" + len(cPayload)]
+    }
+
+    func isHex64(cStr) {
+        if len(cStr) != 64 { return false }
+        for i = 1 to 64 {
+            cCh = cStr[i]
+            if not ((cCh >= "0" and cCh <= "9") or (cCh >= "a" and cCh <= "f")) {
+                return false
+            }
+        }
+        return true
+    }
+
+    func formatAiSummaryHtml(cRawSummary) {
+        cTxt = trim("" + cRawSummary)
+        if len(cTxt) = 0 { return "" }
+        cTxt = substr(cTxt, char(13), "")
+        aLines = split(cTxt, nl)
+        cOut = ""
+        for cLine in aLines {
+            cL = trim(cLine)
+            if len(cL) = 0 { continue }
+            while len(cL) > 0 and left(cL, 1) = "#" {
+                cL = trim(substr(cL, 2))
+            }
+            cL = substr(cL, "**", "")
+            cL = escapeHtml(cL)
+            cOut += '<p style="margin:0 0 8px 0;">' + cL + '</p>'
+        }
+        return cOut
     }
 
     func computeSecurityGrade(nCrit, nHigh, nMed, nLow, nUnshielded) {
@@ -59,9 +130,12 @@ class AegisExecutiveReport {
         cScopeSnap  = escapeHtml(getMeta(oMeta, "scope", "127.0.0.1, localhost"))
         cAiTier     = escapeHtml(getMeta(oMeta, "ai_provider", "DETERMINISTIC"))
         cAiRounds   = escapeHtml(getMeta(oMeta, "ai_rounds", "0"))
-        cAiSummary  = escapeHtml(getMeta(oMeta, "ai_summary", ""))
+        cAiSummaryH = formatAiSummaryHtml(getMeta(oMeta, "ai_summary", ""))
         cCrawled    = escapeHtml(getMeta(oMeta, "crawled_endpoints", "0"))
-        cDigest     = escapeHtml(computeDigest(cCanonicalJson))
+        oDigInfo    = computeDigest(cCanonicalJson)
+        cDigest     = escapeHtml(oDigInfo[:value])
+        cDigLabel   = "Integrity Checksum (Fallback)"
+        if oDigInfo[:is_sha256] { cDigLabel = "Canonical Report SHA-256" }
 
         cSvgChart = buildInlineSvgChart(nCrit, nHigh, nMed, nLow)
 
@@ -84,7 +158,7 @@ class AegisExecutiveReport {
                 '.fbody{padding:16px 18px;border-top:1px solid #e2e8f0;font-size:13px;}' +
                 '.pill{display:inline-block;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;text-transform:uppercase;}' +
                 '.sev-CRITICAL{background:#fee2e2;color:#b91c1c;}.sev-HIGH{background:#ffedd5;color:#c2410c;}.sev-MEDIUM{background:#fef3c7;color:#b45309;}.sev-LOW{background:#e0f2fe;color:#0369a1;}' +
-                '.st-ok{background:#dcfce7;color:#15803d;}.st-warn{background:#fef3c7;color:#b45309;}.mitre{background:#f1f5f9;color:#334155;border:1px solid #cbd5e1;margin-right:4px;}' +
+                '.st-ok{background:#dcfce7;color:#15803d;}.st-warn{background:#fef3c7;color:#b45309;}.mitre-wrap{display:inline-flex;flex-wrap:wrap;gap:6px;vertical-align:middle;}.mitre{background:#f1f5f9;color:#334155;border:1px solid #cbd5e1;margin-right:6px;}' +
                 'pre{background:#0f172a;color:#e2e8f0;padding:12px 14px;border-radius:8px;overflow-x:auto;font-size:12px;white-space:pre-wrap;word-break:break-word;}' +
                 '.footer{font-size:12px;color:#64748b;text-align:center;margin-top:24px;padding-top:14px;border-top:1px solid #cbd5e1;}' +
                 '@media print{body{background:#fff;padding:0;}.hero{-webkit-print-color-adjust:exact;print-color-adjust:exact;}details.finding{break-inside:avoid;}}' +
@@ -100,10 +174,10 @@ class AegisExecutiveReport {
                 f'<div class="kpi"><div class="lbl">Crit / High / Med</div><div class="val">{nCrit} / {nHigh} / {nMed}</div></div></div>' +
                 '<div class="card"><h2>Severity Distribution</h2>' + cSvgChart + '</div>'
 
-        if len(cAiSummary) > 0 {
+        if len(cAiSummaryH) > 0 {
             cHtml += '<div class="card"><h2>AI Executive Summary &amp; Chaining Analysis <span class="pill st-ok">Privacy-Masked</span></h2>' +
                      f'<p style="margin:0 0 8px 0;font-size:12px;color:#64748b;">Provider: <b>{cAiTier}</b> | Rounds: <b>{cAiRounds}</b></p>' +
-                     f'<p style="margin:0;">{cAiSummary}</p></div>'
+                     cAiSummaryH + '</div>'
         }
 
         cHtml += '<div class="card"><h2>Verified Findings (Proof-Based)</h2>'
@@ -121,7 +195,7 @@ class AegisExecutiveReport {
                 cSh    = escapeHtml("" + oF[:shield_status])
                 cShCls = "st-warn"
                 if substr(cSh, "SHIELDED") > 0 { cShCls = "st-ok" }
-                cPatch = escapeHtml(getRemediationPatch(oF[:playbook], oF[:recommended_gate]))
+                cPatch = escapeHtml(getRemediationPatch(oF[:playbook], oF[:recommended_gate], oF[:endpoint]))
 
                 cMitreHtml = ""
                 if islist(oF[:mitre_refs]) {
@@ -136,14 +210,14 @@ class AegisExecutiveReport {
                          f'<span class="pill {cShCls}" style="margin-left:auto;">{cSh}</span></summary>' +
                          '<div class="fbody">' +
                          f'<p><b>Evidence:</b> {cEv}</p>' +
-                         f'<p><b>MITRE ATT&amp;CK / ATLAS:</b> {cMitreHtml}</p>' +
+                         f'<p><b>MITRE ATT&amp;CK / ATLAS:</b> <span class="mitre-wrap">{cMitreHtml}</span></p>' +
                          f'<p><b>Reproducible PoC (Redacted):</b></p><pre>{cPoc}</pre>' +
                          f'<p><b>Recommended Remediation ({cGate}):</b></p><pre>{cPatch}</pre>' +
                          '</div></details>'
             }
         }
         cHtml += '</div>' +
-                 f'<div class="footer">Scope: {cScopeSnap} | Authorization: {cAuthNote}<br>Canonical Report SHA-256: <code>{cDigest}</code></div>' +
+                 f'<div class="footer">Scope: {cScopeSnap} | Authorization: {cAuthNote}<br>{cDigLabel}: <code>{cDigest}</code></div>' +
                  '</div></body></html>'
         return cHtml
     }
@@ -170,21 +244,35 @@ class AegisExecutiveReport {
                '</svg>'
     }
 
-    func getRemediationPatch(cPlaybook, cGate) {
+    func getRemediationPatch(cPlaybook, cGate, cEndpoint = "/api/resource") {
         cPb = lower(trim("" + cPlaybook))
+        cEp = trim("" + cEndpoint)
+        if len(cEp) = 0 { cEp = "/api/resource" }
         if cPb = "unauth_sensitive_api" or cPb = "idor" {
-            return "// Express / Node.js example:\napp.use('/api/debts', requireAuth, verifyOwnership);\n// Ring / MadarAegis:\n// Enable Auth_Middleware_Gate on sensitive routes."
+            return "// Express / Node.js example:" + nl +
+                   f"app.use('{cEp}', requireAuth, verifyOwnership);" + nl +
+                   "// Ring / MadarAegis:" + nl +
+                   f"// Enable Auth_Middleware_Gate on {cEp}."
         }
         if cPb = "xss_reflect" or cPb = "dom_xss" {
-            return "// Encode untrusted output & enforce strict CSP:\nres.setHeader('Content-Security-Policy', \"default-src 'self'; script-src 'self'\");"
+            return "// Encode untrusted output & enforce strict CSP on " + cEp + ":" + nl +
+                   "res.setHeader('Content-Security-Policy', " + '"' + "default-src 'self'; script-src 'self'" + '"' + ");"
         }
         if cPb = "sqli_timing" {
-            return "// Use parameterized queries instead of string concatenation:\ndb.prepare('SELECT * FROM items WHERE name = ?').all(req.query.q);"
+            return "// Use parameterized queries instead of string concatenation on " + cEp + ":" + nl +
+                   "db.prepare('SELECT * FROM items WHERE name = ?').all(req.query.q);"
         }
         if cPb = "cors_misconfig" {
-            return "// Allowlist explicit trusted origins; never reflect arbitrary Origin with credentials:\nif (ALLOWED_ORIGINS.includes(req.headers.origin)) res.setHeader('Access-Control-Allow-Origin', req.headers.origin);"
+            return "// Allowlist explicit trusted origins on " + cEp + ":" + nl +
+                   "if (ALLOWED_ORIGINS.includes(req.headers.origin)) res.setHeader('Access-Control-Allow-Origin', req.headers.origin);"
         }
-        return "// Enforce " + cGate + " on the target route and validate all untrusted inputs."
+        if cPb = "cookies_headers" {
+            return "// Enforce security headers on " + cEp + ":" + nl +
+                   "res.setHeader('X-Content-Type-Options', 'nosniff');" + nl +
+                   "res.setHeader('X-Frame-Options', 'DENY');" + nl +
+                   "res.setHeader('Content-Security-Policy', " + '"' + "default-src 'self'" + '"' + ");"
+        }
+        return "// Enforce " + cGate + " on " + cEp + " and validate all untrusted inputs."
     }
 
     func getMeta(oMap, cKey, cDef) {

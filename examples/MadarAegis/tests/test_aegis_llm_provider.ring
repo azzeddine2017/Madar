@@ -11,7 +11,7 @@ load "../core/aegis_server_helpers.ring"
 
 func main() {
     nPassed = 0
-    nTotal  = 12
+    nTotal  = 13
     ? "=== Test [AI-Provider & Hardening] Multi-Provider Brain & Report ==="
 
     # 1. AegisHtmlSanitizer strips scripts, styles, comments, hidden DOM, zero-width
@@ -122,19 +122,32 @@ func main() {
         ? "[FAIL] 8. Bounded memory caps exceeded."
     }
 
-    # 9. AegisExecutiveReport generates offline HTML5 with SVG, @media print, SHA-256, and XSS escaping
+    # 9. AegisExecutiveReport generates offline HTML5 with SVG, @media print, real 64-hex SHA-256, route-specific patch, and clean summary
     oRep = new AegisExecutiveReport()
-    aF = [[
-        :playbook = "xss_reflect",
-        :severity = "HIGH",
-        :endpoint = "/search?q=<script>alert(1)</script>",
-        :param = "q",
-        :poc = "/search?q=<script>alert(1)</script>",
-        :evidence = "Reflected <script>alert(1)</script> without CSP",
-        :recommended_gate = "Canonical_Path_Allowlist_Gate",
-        :mitre_refs = ["T1190"],
-        :shield_status = "PROVEN_VULNERABLE -> SHIELDED"
-    ]]
+    aF = [
+        [
+            :playbook = "xss_reflect",
+            :severity = "HIGH",
+            :endpoint = "/search?q=<script>alert(1)</script>",
+            :param = "q",
+            :poc = "/search?q=<script>alert(1)</script>",
+            :evidence = "Reflected <script>alert(1)</script> without CSP",
+            :recommended_gate = "Canonical_Path_Allowlist_Gate",
+            :mitre_refs = ["T1190", "T1059"],
+            :shield_status = "PROVEN_VULNERABLE -> SHIELDED"
+        ],
+        [
+            :playbook = "unauth_sensitive_api",
+            :severity = "HIGH",
+            :endpoint = "/api/sales",
+            :param = "auth",
+            :poc = "GET /api/sales",
+            :evidence = "Unauthenticated JSON exposure on /api/sales",
+            :recommended_gate = "Auth_Middleware_Gate",
+            :mitre_refs = ["T1190"],
+            :shield_status = "PROVEN_VULNERABLE -> NEEDS_GATE"
+        ]
+    ]
     cHtml = oRep.generateHTML(aF, [
         :target = "http://127.0.0.1:3000",
         :profile = "standard",
@@ -142,15 +155,22 @@ func main() {
         :requests_sent = 12,
         :shielded_count = 1,
         :ai_provider = "MOCK_AI",
-        :ai_summary = "Executive summary without secrets."
-    ], '{"proven_count":1}')
+        :ai_summary = "### Heading" + nl + "**Bold** summary without secrets."
+    ], '{"proven_count":2}')
+    oDig = oRep.computeDigest('{"proven_count":2}')
     if substr(cHtml, "<svg") > 0 and substr(cHtml, "@media print") > 0 and
-       substr(cHtml, "SHA-256") > 0 and substr(cHtml, "<script>alert(1)</script>") = 0 and
-       substr(cHtml, "&lt;script&gt;alert(1)&lt;/script&gt;") > 0 {
-        ? "[PASS] 9. AegisExecutiveReport generated offline SVG + print-ready + SHA-256 + XSS-safe HTML5."
+       oDig[:is_sha256] = true and len(oDig[:value]) = 64 and
+       substr(cHtml, "Canonical Report SHA-256:") > 0 and
+       substr(cHtml, oDig[:value]) > 0 and
+       substr(cHtml, "<script>alert(1)</script>") = 0 and
+       substr(cHtml, "&lt;script&gt;alert(1)&lt;/script&gt;") > 0 and
+       substr(cHtml, "###") = 0 and substr(cHtml, "**") = 0 and
+       substr(cHtml, "\napp.use") = 0 and
+       substr(cHtml, "&#39;/api/sales&#39;") > 0 {
+        ? "[PASS] 9. AegisExecutiveReport generated real 64-hex SHA-256, route-specific patch, and clean HTML5."
         nPassed++
     else
-        ? "[FAIL] 9. AegisExecutiveReport output check failed."
+        ? "[FAIL] 9. AegisExecutiveReport output check failed: sha=" + oDig[:is_sha256] + " len=" + len(oDig[:value]) + " val=" + oDig[:value]
     }
 
     # 10. URL normalization handles trailing '/', base '/v1', and existing '/chat/completions'
@@ -194,6 +214,34 @@ func main() {
         ? "[FAIL] 12. Auto-secret contained float dot: " + oSecRes[:secret]
     }
 
+    # 13. runAuthorizedAssessment grounds AI Executive Summary prompt with exact findings
+    oAppGnd = new MadarAegisApp("", "tmp_gnd_state.json", false)
+    oAppGnd.seedDefaultTopology()
+    oCapMock = new MockCapturePromptAI()
+    oAppGnd.oAIProvider.setMockProvider(ref(oCapMock))
+    oAppGnd.oAIProvider.configure("off", "local_fast", false, 3)
+    oAppGnd.oProber.setTransport(new MockSalesTransport())
+    oAppGnd.oProber.oScope.setAuthorization(true, "Grounded test")
+    oAppGnd.oProber.oScope.cAuditLogPath = "tmp_gnd_audit.log"
+    oAppGnd.oProber.oLessons.cFilePath = "tmp_gnd_lessons.json"
+    oGndRes = oAppGnd.oProber.runAuthorizedAssessment(oAppGnd, "http://127.0.0.1:3000", [], "standard", false, "tmp_gnd_rep")
+    if substr(oCapMock.cLastPrompt, "EXACT PROVEN FINDINGS:") > 0 and
+       substr(oCapMock.cLastPrompt, "/api/sales") > 0 and
+       substr(oCapMock.cLastPrompt, "unauth_sensitive_api") > 0 {
+        ? "[PASS] 13. Executive Summary prompt grounded with exact finding paths & rule IDs."
+        nPassed++
+    else
+        ? "[FAIL] 13. Executive Summary prompt not grounded: status=" + oGndRes[:status] + " proven=" + oGndRes[:proven_count] + " prompt=" + oCapMock.cLastPrompt
+    }
+    if fexists("tmp_gnd_state.json") { remove("tmp_gnd_state.json") }
+    if fexists("tmp_gnd_audit.log") { remove("tmp_gnd_audit.log") }
+    if fexists("tmp_gnd_lessons.json") { remove("tmp_gnd_lessons.json") }
+    if fexists("tmp_gnd_rep/report.html") { remove("tmp_gnd_rep/report.html") }
+    if fexists("tmp_gnd_rep/report.md") { remove("tmp_gnd_rep/report.md") }
+    if fexists("tmp_gnd_rep/report.sarif") { remove("tmp_gnd_rep/report.sarif") }
+    if fexists("tmp_gnd_rep/report.json") { remove("tmp_gnd_rep/report.json") }
+    if iswindows() { try { system('rmdir "tmp_gnd_rep" >nul 2>nul') catch } }
+
     ? f"=== AI-Provider & Hardening Result: {nPassed}/{nTotal} Passed ==="
     if nPassed < nTotal { shutdown(1) }
 }
@@ -202,5 +250,27 @@ class MockAegisAIProvider {
     func init() {}
     func complete(cLane, cMaskedPrompt, nMaxTokens) {
         return [:ok = true, :text = '{"action":"PROPOSE_GATE","endpoint":"/api/debts"}']
+    }
+}
+
+class MockCapturePromptAI {
+    cLastPrompt = ""
+    func init() {}
+    func complete(cLane, cMaskedPrompt, nMaxTokens) {
+        cLastPrompt = cMaskedPrompt
+        return "Grounded summary for /api/sales."
+    }
+}
+
+class MockSalesTransport {
+    func init() {}
+    func request(cMethod, cPath, aHeaders, cBody) {
+        if cPath = "/" {
+            return [:status = 200, :body = '<a href="/api/sales">Sales</a>', :headers = [["Content-Type", "text/html"]], :latency_ms = 2.0]
+        }
+        if cPath = "/api/sales" {
+            return [:status = 200, :body = '[{"id":1,"total":100}]', :headers = [["Content-Type", "application/json"]], :latency_ms = 2.0]
+        }
+        return [:status = 404, :body = "Not Found", :headers = [], :latency_ms = 1.0]
     }
 }
