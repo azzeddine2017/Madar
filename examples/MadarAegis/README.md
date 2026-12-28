@@ -99,13 +99,18 @@ ring2exe aegis.ring
   - **Flexible `ScopeGuard` Policy (`data/aegis_scope.json`):** Supports exact hosts, CIDR (`192.168.10.0/24`), wildcards (`*.client.com`), `!exclude` negation rules (`!payments.client.com`), hard-denies `169.254.169.254`, requires `authorized: true` + `authorization_note` for non-loopback targets, and logs all scans to `data/aegis_scan_audit.log`.
   - **HTTPS & Auth Support:** Auto-selects `libcurl.ring` for `https://`, custom headers, cookies, and no-redirect `Open Redirect` detection, plus `RingHTTPLib` `Client` for local `http://`.
   - **11 Modular Playbooks & Proof Oracles:** `sensitive_files`, `idor`, `sqli_timing`, `xss_reflect`, `dom_xss` (`HeadlessBrowserOracle` with Edge/Chrome `--headless=new --dump-dom`), `open_redirect`, `cors_misconfig`, `ssrf`, `path_traversal`, `cookies_headers`, and `prompt_injection`.
-  - **Multi-Format Reports (`data/reports/`):** Generates `report.html` (via `HTMLLib`), `report.md`, `report.sarif` (`SARIF v2.1.0`), and `report.json` (`POST /_aegis/assess`, `GET /_aegis/reports/{html|md|sarif|json}`) inside **Developer Mode**.
+  - **Multi-Format Reports (`data/reports/`):** Generates executive offline-ready HTML5 `report.html` (`core/aegis_report_html.ring` with inline SVG severity chart, collapsible finding cards, `@media print` PDF styling, and SHA-256 digest), `report.md`, `report.sarif` (`SARIF v2.1.0`), and `report.json` (`POST /_aegis/assess`, `GET /_aegis/reports/{html|md|sarif|json}`) inside **Developer Mode**.
+- **Unified Multi-Provider AI Brain & Guardian Self-Hardening (`core/aegis_llm_provider.ring`):**
+  - **1 Provider + 2 Lanes:** `fast` lane (`local_fast` 0.5B or `off`) for real-time traffic; `deep` lane (`local_fast` | `local_deep` | `local_openai` | `external_openai` opt-in via `AEGIS_LLM_API_KEY`) for `[M4_HYPOTHESIS]`, `[M5]` 5-Step AI Assessment Orchestrator, and `[M6]`.
+  - **Mandatory Pre-Flight Safety:** `AegisHtmlSanitizer` (strips scripts/styles/comments/hidden DOM/zero-width), `AegisPrivacyMasker` (session-scoped `[[SEC_...]]` placeholders), `SchemaSkeletonizer` (strips real JSON values), Budget Circuit Breaker, and Zero-Trust `validateLLMProposal`.
+  - **Self-Hardening:** Bounded memory eviction (`aSessions<=512`, `aActors<=256`, `aCanaries<=512`, `aEventLogs<=200`, `aDebugTrace<=100`), Two-Tier Memory Promotion (`PROVISIONAL` vs `CONFIRMED_VACCINE`), `--trust-proxy` header spoofing guard, security headers, and CSRF `Origin` checks on `/_aegis/*`.
 - **Simple Guardian Mode (Default) & Developer Mode (`--dev`):**
-  - By default, `/_aegis/soc` opens in **Simple Guardian Mode** (3 calm tabs: **Protection**, **Activity & Threats**, **Assistant**) with plain-language risk descriptions, dynamic **App to Protect** configuration (`POST /_aegis/config` without restarting), **Active Protections** with 1-click **Disable** (`POST /_aegis/gates/remove`), **Trust User (False Alarm)** updating activity rows to `Allowed (Trusted)`, and 1-click **Verify & Protect My App** + **Fix Now**.
+  - By default, `/_aegis/soc` opens in **Simple Guardian Mode** (3 calm tabs: **Protection**, **Activity & Threats**, **Assistant**) with plain-language risk descriptions, dynamic **App to Protect** configuration (`POST /_aegis/config` without restarting), **Observe-Only / Safe Monitor** toggle (`bObserveOnly`, logging `WOULD_BLOCK`/`WOULD_TRAP` without blocking live traffic), **Active Protections** with 1-click **Disable** (`POST /_aegis/gates/remove`), **Trust User (False Alarm)** updating activity rows to `Allowed (Trusted)`, and 1-click **Verify & Protect My App** + **Fix Now**.
   - Pass `--dev` or toggle **Developer Mode: ON** at the bottom of the sidebar to access all 6 engineering tabs (`Overview`, `Attack Lab`, `Logs & Traps`, `Trust Map & Gates`, `Copilot Chat`, `Debug & Timing`).
 
-## Running Tests
+## Running Tests & Security Benchmark
 ```powershell
 cd examples\MadarAegis\tests
 ring run_all_tests.ring
+ring benchmark_security.ring
 ```

@@ -13,7 +13,7 @@ load "madar_ai.ring"
 
 func main() {
     nPassed = 0
-    nTotal  = 37
+    nTotal  = 38
     ? "=== Test [PROD] Production Pillars ==="
 
     cTopoFile  = "tmp_test_topology.json"
@@ -550,14 +550,41 @@ func main() {
     }
     if fexists("tmp_test_plus.json") { remove("tmp_test_plus.json") }
 
-    # 37. Cleanup temp files
+    # 37. Observe-Only / Shadow Mode logs WOULD_BLOCK/WOULD_TRAP without blocking, persists, and resumes active mode
+    oAppObs = new MadarAegisApp("", "tmp_test_obs.json", false)
+    oAppObs.seedDefaultTopology()
+    oAppObs.oM6.recordAppliedGate("/api/debts", "Auth_Middleware_Gate")
+    oAppObs.setObserveOnly(true)
+    oAppObs.savePersistentState()
+
+    oAppObs2 = new MadarAegisApp("", "tmp_test_obs.json", false)
+    oAppObs2.seedDefaultTopology()
+    oAppObs2.loadPersistentState()
+    oObsDebts = oAppObs2.processEvent("S_OBS_1", "/api/debts", "GET /api/debts", 10.0, false, "db_api", [[:has_auth, false]])
+    oObsSsrf  = oAppObs2.processEvent("S_OBS_2", "/api/fetch", "http://0x7f000001/latest/meta-data/", 10.0, false, "fetch_url")
+
+    oAppObs2.setObserveOnly(false)
+    oActDebts = oAppObs2.processEvent("S_OBS_3", "/api/debts", "GET /api/debts", 10.0, false, "db_api", [[:has_auth, false]])
+    oActSsrf  = oAppObs2.processEvent("S_OBS_4", "/api/fetch", "http://0x7f000001/latest/meta-data/", 10.0, false, "fetch_url")
+    if oAppObs2.bObserveOnly = false and
+       oObsDebts[:action] = "WOULD_BLOCK" and oObsDebts[:shadow] = NULL and
+       oObsSsrf[:action] = "WOULD_TRAP" and oObsSsrf[:shadow] = NULL and
+       oActDebts[:status] = 401 and oActSsrf[:shadow] != NULL {
+        ? "[PASS] 37. Observe-Only mode logged WOULD_BLOCK/WOULD_TRAP, persisted, and resumed active blocking."
+        nPassed++
+    else
+        ? "[FAIL] 37. Observe-Only test failed: d=" + oObsDebts[:action] + " s=" + oObsSsrf[:action] + " act=" + oActDebts[:status]
+    }
+    if fexists("tmp_test_obs.json") { remove("tmp_test_obs.json") }
+
+    # 38. Cleanup temp files
     remove(cTopoFile)
     remove(cStateFile)
     if not fexists(cTopoFile) and not fexists(cStateFile) {
-        ? "[PASS] 37. Temporary test artifacts cleaned up."
+        ? "[PASS] 38. Temporary test artifacts cleaned up."
         nPassed++
     else
-        ? "[FAIL] 37. Cleanup failed."
+        ? "[FAIL] 38. Cleanup failed."
     }
 
     ? f"=== PROD Result: {nPassed}/{nTotal} Passed ==="

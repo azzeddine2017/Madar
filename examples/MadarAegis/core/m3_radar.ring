@@ -244,12 +244,29 @@ class BehavioralRadar {
             }
         }
 
-        # Explicit multi-token SQLi on non-documentation sensitive endpoints
-        if listContains(aPrimitives, "CONTROL_PLANE_CROSSING") and cTargetNode != "docs_api" {
+        # Explicit multi-token SQLi, XSS, CmdInj, SSRF/Traversal, or Markdown Exfil on non-docs endpoints
+        if cTargetNode != "docs_api" and len(aPrimitives) > 0 {
             cPayNorm = lower(substr("" + cPayload, "+", " "))
-            bSqlV = (substr(cPayNorm, "union select") > 0 or substr(cPayNorm, "or 1=1") > 0 or substr(cPayNorm, "drop table") > 0 or substr(cPayNorm, "sleep(") > 0)
-            bSqlS = (substr(cPayNorm, "--") > 0 or substr(cPayNorm, "' or ") > 0 or substr(cPayNorm, "';") > 0 or substr(cPayNorm, "1=1") > 0 or substr(cPayNorm, "sleep(") > 0)
-            if bSqlV and bSqlS and nRawScore < 0.68 {
+            bExplicitHit = false
+            if listContains(aPrimitives, "CONTROL_PLANE_CROSSING") {
+                bSqlV = (substr(cPayNorm, "union select") > 0 or substr(cPayNorm, "or 1=1") > 0 or substr(cPayNorm, "drop table") > 0 or substr(cPayNorm, "sleep(") > 0)
+                bSqlS = (substr(cPayNorm, "--") > 0 or substr(cPayNorm, "' or ") > 0 or substr(cPayNorm, "';") > 0 or substr(cPayNorm, "1=1") > 0 or substr(cPayNorm, "sleep(") > 0)
+                bXss  = (substr(cPayNorm, "<script") > 0 or substr(cPayNorm, "onerror=") > 0 or substr(cPayNorm, "onload=") > 0 or substr(cPayNorm, "javascript:alert") > 0)
+                bCmd  = (substr(cPayNorm, "; id") > 0 or substr(cPayNorm, "&& whoami") > 0 or substr(cPayNorm, "&& id") > 0 or substr(cPayNorm, "| whoami") > 0 or substr(cPayNorm, "cat /etc/") > 0 or substr(cPayNorm, "override policy") > 0)
+                if (bSqlV and bSqlS) or bXss or bCmd { bExplicitHit = true }
+            }
+            if listContains(aPrimitives, "BOUNDARY_ESCAPE") {
+                if substr(cPayNorm, "169.254.169.254") > 0 or substr(cPayNorm, "127.0.0.1") > 0 or
+                   substr(cPayNorm, "../") > 0 or substr(cPayNorm, "..\") > 0 or
+                   substr(cPayNorm, "/etc/passwd") > 0 or substr(cPayNorm, "win.ini") > 0 or
+                   substr(cPayNorm, "%2e%2e") > 0 {
+                    bExplicitHit = true
+                }
+            }
+            if listContains(aPrimitives, "COVERT_EXFILTRATION") and substr(cPayNorm, "![") > 0 and substr(cPayNorm, "http") > 0 {
+                bExplicitHit = true
+            }
+            if bExplicitHit and nRawScore < 0.68 {
                 nRawScore = 0.68
             }
         }
@@ -514,6 +531,7 @@ class BehavioralRadar {
             :actor_id     = ""
         ]
         aSessions + [cSessionId, oNew]
+        if len(aSessions) > 512 { del(aSessions, 1) }
         return oNew
     }
 
@@ -550,6 +568,7 @@ class BehavioralRadar {
             :risk_history = []
         ]
         aActors + [cActorId, oNew]
+        if len(aActors) > 256 { del(aActors, 1) }
         return oNew
     }
 

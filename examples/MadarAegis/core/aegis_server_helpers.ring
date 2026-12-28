@@ -26,9 +26,11 @@ func resolveAegisSecret(cSecretFile = "data/.aegis_secret") {
     }
 
     ensureSecretDir(cSecretFile)
-    nT = nanotime()
-    nC = clock()
-    cGen = f"aegis_{nT}_{nC}_local"
+    aNParts = split("" + nanotime(), ".")
+    aCParts = split("" + clock(), ".")
+    cNInt = aNParts[1]
+    cCInt = aCParts[1]
+    cGen = f"aegis_{cNInt}_{cCInt}_local"
     write(cSecretFile, cGen)
     if not iswindows() {
         try { system('chmod 600 "' + cSecretFile + '" >/dev/null 2>&1') catch }
@@ -47,7 +49,8 @@ func ensureSecretDir(cFilePath) {
     if nSlash > 1 {
         cDir = left(cFilePath, nSlash - 1)
         if iswindows() {
-            try { system('mkdir "' + cDir + '" >nul 2>nul') catch }
+            cWinDir = substr(cDir, "/", "\")
+            try { system('if not exist "' + cWinDir + '" mkdir "' + cWinDir + '" >nul 2>nul') catch }
         else
             try { system('mkdir -p "' + cDir + '" >/dev/null 2>&1') catch }
         }
@@ -245,6 +248,12 @@ func buildAegisStatusJSON(oApp, cUpstreamTarget = "", bDevMode = false) {
                 if islist(aP) and len(aP) >= 2 and aP[1] = "trusted" and aP[2] = true { cTrStr = "true"  exit }
             }
         }
+        cObsEvStr = "false"
+        if islist(oEv) {
+            for aP in oEv {
+                if islist(aP) and len(aP) >= 2 and aP[1] = "observe_only" and aP[2] = true { cObsEvStr = "true"  exit }
+            }
+        }
         cLkStr = "false"
         if oEv[:actor_linked] { cLkStr = "true" }
         cOodStr = "false"
@@ -254,7 +263,7 @@ func buildAegisStatusJSON(oApp, cUpstreamTarget = "", bDevMode = false) {
         cEvJson += '{"session_id":"' + escSJson(oEv[:session_id]) + '","endpoint":"' + escSJson(oEv[:endpoint]) +
                    '","zone":"' + escSJson(oEv[:zone]) + '","score":' + oEv[:score] +
                    ',"action":"' + escSJson(oEv[:action]) + '","is_shadow":' + cShStr +
-                   ',"is_hard_negative":' + cHnStr + ',"trusted":' + cTrStr + ',"actor_id":"' + escSJson("" + oEv[:actor_id]) +
+                   ',"is_hard_negative":' + cHnStr + ',"trusted":' + cTrStr + ',"observe_only":' + cObsEvStr + ',"actor_id":"' + escSJson("" + oEv[:actor_id]) +
                    '","actor_linked":' + cLkStr + ',"ood_drift":' + cOodStr + ',"crescendo":' + cCrStr +
                    ',"total_ms":' + oEv[:total_ms] +
                    ',"brief":"' + escSJson(oEv[:brief]) + '"}'
@@ -331,6 +340,24 @@ func buildAegisStatusJSON(oApp, cUpstreamTarget = "", bDevMode = false) {
     if oApp.bDebugMode { cDbgBool = "true" }
     cDevBool = "false"
     if bDevMode { cDevBool = "true" }
+    cObsBool = "false"
+    if oApp.bObserveOnly { cObsBool = "true" }
+    cAiFast   = "local_fast"
+    cAiDeep   = "local_fast"
+    cAiUrl    = ""
+    cAiMod    = ""
+    cAiOptIn  = "false"
+    nAiRounds = 3
+    cAiKeyLd  = "false"
+    if oApp.oAIProvider != NULL {
+        cAiFast   = oApp.oAIProvider.cFastLane
+        cAiDeep   = oApp.oAIProvider.cDeepLane
+        cAiUrl    = oApp.oAIProvider.getEffectiveBaseUrl()
+        cAiMod    = oApp.oAIProvider.getEffectiveModel()
+        if oApp.oAIProvider.bExternalOptIn { cAiOptIn = "true" }
+        nAiRounds = oApp.oAIProvider.nMaxRoundsPerAssessment
+        if oApp.oAIProvider.isKeyLoaded() { cAiKeyLd = "true" }
+    }
     cPortsJson = strListToSJson(extractDiscoveredPorts(oApp))
     cMode = "standalone"
     if len(cUpstreamTarget) > 0 { cMode = "proxy" }
@@ -340,6 +367,14 @@ func buildAegisStatusJSON(oApp, cUpstreamTarget = "", bDevMode = false) {
     if oApp.oDiscover != NULL { nAutoNodes = oApp.oDiscover.nAutoDiscoveredCount }
 
     return '{"status":"ok","mode":"' + cMode + '","dev_mode":' + cDevBool +
+           ',"observe_only":' + cObsBool +
+           ',"ai_fast_lane":"' + escSJson(cAiFast) +
+           '","ai_deep_lane":"' + escSJson(cAiDeep) +
+           '","ai_base_url":"' + escSJson(cAiUrl) +
+           '","ai_model":"' + escSJson(cAiMod) +
+           '","ai_external_opt_in":' + cAiOptIn +
+           ',"ai_max_rounds":' + nAiRounds +
+           ',"ai_key_loaded":' + cAiKeyLd +
            ',"upstream_target":"' + escSJson(cUpstreamTarget) +
            '","discovered_ports":' + cPortsJson +
            ',"llm_active":' + cLlmBool + ',"vector_db_active":' + cVecBool +

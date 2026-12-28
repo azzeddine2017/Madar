@@ -14,7 +14,8 @@ func main() {
         "test_m5_prober.ring",
         "test_m6_copilot.ring",
         "test_e2e_wargame.ring",
-        "test_production_pillars.ring"
+        "test_production_pillars.ring",
+        "test_aegis_llm_provider.ring"
     ]
 
     nSuitePass = 0

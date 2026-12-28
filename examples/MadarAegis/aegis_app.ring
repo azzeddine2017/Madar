@@ -15,6 +15,8 @@ load "core/m5_prober.ring"
 load "core/m6_copilot.ring"
 load "core/m1_autodiscover.ring"
 load "core/aegis_persistence.ring"
+load "core/aegis_llm_provider.ring"
+load "core/aegis_report_html.ring"
 
 class MadarAegisApp {
 
@@ -24,15 +26,17 @@ class MadarAegisApp {
     oM4 = NULL
     oM5 = NULL
     oM6 = NULL
-    oProber   = NULL
-    oDiscover = NULL
-    oPersist  = NULL
+    oProber     = NULL
+    oDiscover   = NULL
+    oPersist    = NULL
+    oAIProvider = NULL
 
     aBriefings        = []
     aEventLogs        = []
     aDebugTrace       = []
     aPreemptiveBlocks = []
     bDebugMode        = false
+    bObserveOnly      = false
     nTotalEventCount  = 0
     nTotalMsSum       = 0.0
 
@@ -46,13 +50,18 @@ class MadarAegisApp {
         oM5 = new DeceptionEngine()
         oM6 = new SysadminCopilot(ref(oM1), ref(oM2), ref(oM3), ref(oM4), ref(oM5))
         oM6.setAppRef(ref(self))
-        oProber   = new ProofBasedProber(["127.0.0.1:3000", "127.0.0.1:8095"])
-        oDiscover = new TopologyAutoDiscover()
-        oPersist  = new AegisPersistence(cStatePath)
+        oProber     = new ProofBasedProber(["127.0.0.1:3000", "127.0.0.1:8095"])
+        oDiscover   = new TopologyAutoDiscover()
+        oPersist    = new AegisPersistence(cStatePath)
+        oAIProvider = new AegisLLMProvider()
+        if oM4.bHasLLM and oM4.oLLM != NULL {
+            oAIProvider.attachLocalModels(oM4.oLLM, oM4.oDeepLLM)
+        }
         aBriefings        = []
         aEventLogs        = []
         aDebugTrace       = []
         aPreemptiveBlocks = []
+        bObserveOnly      = false
         nTotalEventCount  = 0
         nTotalMsSum       = 0.0
     }
@@ -73,12 +82,18 @@ class MadarAegisApp {
     func initFromEnvironment(cTopoPath = "aegis_topology.json", cScanDir = ".", bProbePorts = true) {
         oRes = oDiscover.discover(ref(oM1), cTopoPath, cScanDir)
         oDiscover.discoverLocalEnvironment(ref(oM1), ref(oM2), bProbePorts, cScanDir)
-        oPersist.loadState(ref(oM1), ref(oM2), ref(oM3), ref(oM6))
+        oLoaded = oPersist.loadState(ref(oM1), ref(oM2), ref(oM3), ref(oM6))
+        if islist(oLoaded) { bObserveOnly = (oLoaded[:observe_only] = true) }
         return oRes
     }
 
+    func setObserveOnly(bVal) {
+        bObserveOnly = (bVal = true or bVal = 1)
+        return bObserveOnly
+    }
+
     func savePersistentState() {
-        return oPersist.saveState(oM1, oM2, oM3, oM6)
+        return oPersist.saveState(oM1, oM2, oM3, oM6, bObserveOnly)
     }
 
     func removeGate(cGateName) {
@@ -100,7 +115,9 @@ class MadarAegisApp {
     }
 
     func loadPersistentState() {
-        return oPersist.loadState(ref(oM1), ref(oM2), ref(oM3), ref(oM6))
+        oLoaded = oPersist.loadState(ref(oM1), ref(oM2), ref(oM3), ref(oM6))
+        if islist(oLoaded) { bObserveOnly = (oLoaded[:observe_only] = true) }
+        return oLoaded
     }
 
     /*
@@ -153,6 +170,23 @@ class MadarAegisApp {
         if len(cEnforcedGate) > 0 {
             if cEnforcedGate = "Auth_Middleware_Gate" {
                 nTotMs  = (nanotime() - nTStart) / 1000000.0
+                if bObserveOnly {
+                    cGateBrief = f"[OBSERVE-ONLY] WOULD_BLOCK: Auth_Middleware_Gate on {cEndpoint}"
+                    recordEventAndDebug("EVENT", cSessionId, cEndpoint, "RED", 0.99, "WOULD_BLOCK", false, false, nM2Ms, 0.0, 0.0, nTotMs, "OBSERVE_ONLY", "", "", "", "", 0.0, cGateBrief)
+                    return [
+                        :zone         = "RED",
+                        :score        = 0.99,
+                        :status       = 200,
+                        :action       = "WOULD_BLOCK",
+                        :observe_only = true,
+                        :primitives   = aPrims,
+                        :radar        = NULL,
+                        :brain        = NULL,
+                        :shadow       = NULL,
+                        :brief        = cGateBrief,
+                        :timing       = [:m2_ms = nM2Ms, :m3_ms = 0.0, :m4_ms = 0.0, :total_ms = nTotMs]
+                    ]
+                }
                 cGateBrief = f"[GATE ENFORCED] Auth_Middleware_Gate blocked unauthenticated request to {cEndpoint}"
                 recordEventAndDebug("EVENT", cSessionId, cEndpoint, "RED", 0.99, "GATE_BLOCK_AND_TRAP", false, false, nM2Ms, 0.0, 0.0, nTotMs, "APPLIED_GATE", "", "", "", "", 0.0, cGateBrief)
                 return [
@@ -168,8 +202,24 @@ class MadarAegisApp {
                     :timing     = [:m2_ms = nM2Ms, :m3_ms = 0.0, :m4_ms = 0.0, :total_ms = nTotMs]
                 ]
             }
-            oShadow = oM5.respondInShadow(cSessionId, cEndpoint, cPayload)
             nTotMs  = (nanotime() - nTStart) / 1000000.0
+            if bObserveOnly {
+                cGateBrief = f"[OBSERVE-ONLY] WOULD_BLOCK: {cEnforcedGate} on {cSessionId}"
+                recordEventAndDebug("EVENT", cSessionId, cEndpoint, "RED", 0.99, "WOULD_BLOCK", false, false, nM2Ms, 0.0, 0.0, nTotMs, "OBSERVE_ONLY", "", "", "", "", 0.0, cGateBrief)
+                return [
+                    :zone         = "RED",
+                    :score        = 0.99,
+                    :action       = "WOULD_BLOCK",
+                    :observe_only = true,
+                    :primitives   = aPrims,
+                    :radar        = NULL,
+                    :brain        = NULL,
+                    :shadow       = NULL,
+                    :brief        = cGateBrief,
+                    :timing       = [:m2_ms = nM2Ms, :m3_ms = 0.0, :m4_ms = 0.0, :total_ms = nTotMs]
+                ]
+            }
+            oShadow = oM5.respondInShadow(cSessionId, cEndpoint, cPayload)
             cGateBrief = f"[GATE ENFORCED] {cEnforcedGate} blocked request on {cSessionId}"
             recordEventAndDebug("EVENT", cSessionId, cEndpoint, "RED", 0.99, "GATE_BLOCK_AND_TRAP", true, false, nM2Ms, 0.0, 0.0, nTotMs, "APPLIED_GATE", "", "", "", "", 0.0, cGateBrief)
             return [
@@ -188,8 +238,24 @@ class MadarAegisApp {
         # 1.6. Enforce Active Preemptive Gate (predicted next_move from M4)
         cPreemptHit = checkPreemptiveGate(cSessionId, cPayload, cEndpoint, aPrims)
         if len(cPreemptHit) > 0 {
-            oShadow = oM5.respondInShadow(cSessionId, cEndpoint, cPayload)
             nTotMs  = (nanotime() - nTStart) / 1000000.0
+            if bObserveOnly {
+                cPreBrief = f"[OBSERVE-ONLY] WOULD_BLOCK: Preemptive ({cPreemptHit}) on {cSessionId}"
+                recordEventAndDebug("EVENT", cSessionId, cEndpoint, "RED", 0.96, "WOULD_BLOCK", false, false, nM2Ms, 0.0, 0.0, nTotMs, "OBSERVE_ONLY", "", "", "", "", 0.0, cPreBrief)
+                return [
+                    :zone         = "RED",
+                    :score        = 0.96,
+                    :action       = "WOULD_BLOCK",
+                    :observe_only = true,
+                    :primitives   = aPrims,
+                    :radar        = NULL,
+                    :brain        = NULL,
+                    :shadow       = NULL,
+                    :brief        = cPreBrief,
+                    :timing       = [:m2_ms = nM2Ms, :m3_ms = 0.0, :m4_ms = 0.0, :total_ms = nTotMs]
+                ]
+            }
+            oShadow = oM5.respondInShadow(cSessionId, cEndpoint, cPayload)
             cPreBrief = f"[PREEMPTIVE GATE] Blocked predicted next_move ({cPreemptHit}) on {cSessionId}"
             recordEventAndDebug("EVENT", cSessionId, cEndpoint, "RED", 0.96, "PREEMPTIVE_BLOCK", true, false, nM2Ms, 0.0, 0.0, nTotMs, "PREEMPTIVE_GATE", "", "", "", "", 0.0, cPreBrief)
             return [
@@ -216,7 +282,7 @@ class MadarAegisApp {
         nM3Ms   = (nanotime() - nTM3) / 1000000.0
 
         # If already trapped (or linked actor is trapped), persist Shadow Trap until calibrated
-        if oM5.isTrapped(cSessionId) or oM3.isActorTrapped(cSessionId) {
+        if (oM5.isTrapped(cSessionId) or oM3.isActorTrapped(cSessionId)) and not bObserveOnly {
             oShadow = oM5.respondInShadow(cSessionId, cEndpoint, cPayload)
             nTotMs  = (nanotime() - nTStart) / 1000000.0
             recordEventAndDebug("EVENT", cSessionId, cEndpoint, oRadRes[:zone], oRadRes[:score], "DECEIVE_AND_TRAP", true, false, nM2Ms, nM3Ms, 0.0, nTotMs, "SHADOW_TRAP_PERSIST", "", "", "", "", 0.0, "", oRadRes[:actor_id], oRadRes[:actor_linked], oRadRes[:ood_drift], oRadRes[:crescendo])
@@ -272,15 +338,23 @@ class MadarAegisApp {
             if cSrc = "EPISODIC_HARD_NEGATIVE" { bIsHN = true }
 
             if cAction = "DECEIVE_AND_TRAP" {
-                oM5.activateTrap(cSessionId)
-                oM3.markActorTrapped(cSessionId)
-                oShadow = oM5.respondInShadow(cSessionId, cEndpoint, cPayload)
+                if bObserveOnly {
+                    cAction = "WOULD_TRAP"
+                else
+                    oM5.activateTrap(cSessionId)
+                    oM3.markActorTrapped(cSessionId)
+                    oShadow = oM5.respondInShadow(cSessionId, cEndpoint, cPayload)
+                }
             elseif cAction = "CONTAIN_AND_BRIEF" or (oRadRes[:zone] = "RED" and cAction != "ALLOW_AND_LOG")
-                oM5.activateTrap(cSessionId)
-                oM3.markActorTrapped(cSessionId)
-                oM5.revokeCapability(cSessionId, "NET_OUT")
-                oM5.revokeCapability(cSessionId, "EXEC")
-                oShadow = oM5.respondInShadow(cSessionId, cEndpoint, cPayload)
+                if bObserveOnly {
+                    cAction = "WOULD_BLOCK"
+                else
+                    oM5.activateTrap(cSessionId)
+                    oM3.markActorTrapped(cSessionId)
+                    oM5.revokeCapability(cSessionId, "NET_OUT")
+                    oM5.revokeCapability(cSessionId, "EXEC")
+                    oShadow = oM5.respondInShadow(cSessionId, cEndpoint, cPayload)
+                }
             }
 
             cBrief = oM6.formatBriefing(cSessionId, oRadRes, oBrainRes, cPayload)
@@ -318,11 +392,15 @@ class MadarAegisApp {
                     :confidence       = oLearnedHit[:score],
                     :source           = "EPISODIC_LEARNED_ATTACK"
                 ]
-                cAction = "DECEIVE_AND_TRAP"
+                if bObserveOnly {
+                    cAction = "WOULD_TRAP"
+                else
+                    cAction = "DECEIVE_AND_TRAP"
+                    oM5.activateTrap(cSessionId)
+                    oM3.markActorTrapped(cSessionId)
+                    oShadow = oM5.respondInShadow(cSessionId, cEndpoint, cPayload)
+                }
                 cSrc    = "EPISODIC_LEARNED_ATTACK"
-                oM5.activateTrap(cSessionId)
-                oM3.markActorTrapped(cSessionId)
-                oShadow = oM5.respondInShadow(cSessionId, cEndpoint, cPayload)
             else
                 cAction = "SILENT_WATCH"
             }
@@ -371,6 +449,7 @@ class MadarAegisApp {
                 :is_shadow        = bShadow,
                 :is_hard_negative = bHN,
                 :trusted          = false,
+                :observe_only     = bObserveOnly,
                 :total_ms         = nTotMs,
                 :brief            = cBrief,
                 :actor_id         = cActorId,
@@ -378,7 +457,7 @@ class MadarAegisApp {
                 :ood_drift        = bOodDrift,
                 :crescendo        = bCrescendo
             ]
-            if len(aEventLogs) > 100 { del(aEventLogs, 1) }
+            if len(aEventLogs) > 200 { del(aEventLogs, 1) }
         }
 
         aDebugTrace + [
@@ -400,7 +479,7 @@ class MadarAegisApp {
             :ood_drift       = bOodDrift,
             :crescendo       = bCrescendo
         ]
-        if len(aDebugTrace) > 50 { del(aDebugTrace, 1) }
+        if len(aDebugTrace) > 100 { del(aDebugTrace, 1) }
     }
 
     /*
@@ -600,7 +679,13 @@ class MadarAegisApp {
         if nConf < 0.88 { return false }
         if oM2.oMemory.hasHardNegativeMatch(cPayload, aPrims) { return false }
 
-        oM2.oMemory.storeEpisode(aPrims, cWrapper, oBrainRes[:intent], false, cPayload)
+        # Two-Tier Memory Promotion: LLM-only detections are PROVISIONAL;
+        # deterministic proofs / Canary / Prober promote to CONFIRMED_VACCINE.
+        cTier = "CONFIRMED_VACCINE"
+        if oBrainRes[:source] = "QWEN_LLM" or oBrainRes[:source] = "EXTERNAL_OPENAI" {
+            cTier = "PROVISIONAL"
+        }
+        oM2.oMemory.storeEpisode(aPrims, cWrapper, oBrainRes[:intent], false, cPayload, 0.90, false, false, cTier)
         savePersistentState()
         return true
     }
@@ -614,7 +699,7 @@ class MadarAegisApp {
         if oLeak[:leaked] {
             oM5.revokeCapability(cSessionId, "NET_OUT")
             oM5.revokeCapability(cSessionId, "EXEC")
-            oM2.oMemory.storeEpisode(["COVERT_EXFILTRATION"], "CANARY_TRIGGER", "CONFIRMED_EXFIL", false, cOutboundText)
+            oM2.oMemory.storeEpisode(["COVERT_EXFILTRATION"], "CANARY_TRIGGER", "CONFIRMED_EXFIL", false, cOutboundText, 0.99, false, false, "CONFIRMED_VACCINE")
             savePersistentState()
         }
         return oLeak

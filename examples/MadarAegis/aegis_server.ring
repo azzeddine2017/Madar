@@ -22,6 +22,7 @@ cDeepLlmPath    = ""
 bWantLLM        = false
 bWantDebug      = false
 bDevMode        = false
+bTrustProxy     = false
 bOpenBrowser    = false
 oApp            = NULL
 oServer         = NULL
@@ -56,6 +57,9 @@ func main() {
         }
         if cArg = "--dev" {
             bDevMode = true
+        }
+        if cArg = "--trust-proxy" {
+            bTrustProxy = true
         }
         if cArg = "--open" {
             bOpenBrowser = true
@@ -98,6 +102,8 @@ func main() {
     oServer.route(:Post, "/_aegis/assess",         :handleAuthorizedAssess)
     oServer.route(:Get,  "/_aegis/reports/.*",     :handleReportDownload)
     oServer.route(:Post, "/_aegis/config",         :handleConfig)
+    oServer.route(:Post, "/_aegis/ai/config",      :handleAiConfig)
+    oServer.route(:Post, "/_aegis/ai/test",        :handleAiTest)
     oServer.route(:Post, "/_aegis/gates/remove",   :handleRemoveGate)
     oServer.route(:Get,  "/favicon.ico", func {
         oServer.response().setStatus(204)
@@ -121,6 +127,9 @@ func main() {
     elseif oApp.oM4.bHasLLM
         ? f"  [LLM] Attached (CPU, temp=0.0): {cLlmPath}"
     }
+    if oApp.oAIProvider != NULL {
+        ? "  " + oApp.oAIProvider.getStartupSummary()
+    }
     ? f"  M1 Nodes: {len(oApp.oM1.aNodes)} | ImmunityTickets: {len(aTickets)}"
     ? "===================================================================="
 
@@ -141,7 +150,34 @@ func openDefaultBrowser(cUrl) {
     }
 }
 
+func setSecurityHeaders() {
+    oRes = oServer.response()
+    oRes.set_header("X-Content-Type-Options", "nosniff")
+    oRes.set_header("X-Frame-Options", "DENY")
+    oRes.set_header("Referrer-Policy", "no-referrer")
+    oRes.set_header("Content-Security-Policy", "default-src 'self' 'unsafe-inline'")
+}
+
+func verifyCsrfOrigin() {
+    oReq = oServer.request()
+    if upper(oReq.method()) = "POST" and oReq.has_header("Origin") {
+        cOrigin = lower(trim(oReq.get_header_value("Origin")))
+        if len(cOrigin) > 0 {
+            bLocal = (substr(cOrigin, "http://127.0.0.1") = 1 or substr(cOrigin, "http://localhost") = 1 or
+                      substr(cOrigin, "https://127.0.0.1") = 1 or substr(cOrigin, "https://localhost") = 1)
+            if not bLocal {
+                oServer.response().setStatus(403)
+                oServer.setContent('{"status":"error","message":"CSRF Origin blocked"}', "application/json")
+                return false
+            }
+        }
+    }
+    return true
+}
+
 func verifyAegisSecret() {
+    setSecurityHeaders()
+    if not verifyCsrfOrigin() { return false }
     oReq = oServer.request()
     if oReq.has_header("X-Aegis-Secret") {
         if trim(oReq.get_header_value("X-Aegis-Secret")) = cAegisSecret {
@@ -181,21 +217,45 @@ func handleConfig() {
     cBody = trim(oServer.request().body())
     aReq  = []
     try { aReq = json_decode(cBody) catch }
-    cRawUp = getJsonStr(aReq, "upstream", "")
-    oVal = validateUpstreamConfig(cRawUp)
-    if not oVal[:valid] {
-        oServer.response().setStatus(400)
-        oServer.setContent('{"status":"error","message":"' + escSJson(oVal[:reason]) + '"}', "application/json")
-        return
+
+    bHasUpstream = false
+    bHasObserve  = false
+    bObsVal      = oApp.bObserveOnly
+    if islist(aReq) {
+        for item in aReq {
+            if islist(item) and len(item) >= 2 {
+                if lower("" + item[1]) = "upstream" { bHasUpstream = true }
+                if lower("" + item[1]) = "observe_only" {
+                    bHasObserve = true
+                    bObsVal = (item[2] = true or item[2] = 1 or lower("" + item[2]) = "true")
+                }
+            }
+        }
     }
-    cUpstreamTarget = oVal[:upstream]
-    if len(cUpstreamTarget) > 0 and oApp.oProber != NULL {
-        oApp.oProber.oScope.setAllowedHosts([cUpstreamTarget, "127.0.0.1:" + nServerPort])
+
+    if bHasUpstream {
+        cRawUp = getJsonStr(aReq, "upstream", "")
+        oVal = validateUpstreamConfig(cRawUp)
+        if not oVal[:valid] {
+            oServer.response().setStatus(400)
+            oServer.setContent('{"status":"error","message":"' + escSJson(oVal[:reason]) + '"}', "application/json")
+            return
+        }
+        cUpstreamTarget = oVal[:upstream]
+        if len(cUpstreamTarget) > 0 and oApp.oProber != NULL {
+            oApp.oProber.oScope.setAllowedHosts([cUpstreamTarget, "127.0.0.1:" + nServerPort])
+        }
+    }
+    if bHasObserve {
+        oApp.setObserveOnly(bObsVal)
+        oApp.savePersistentState()
     }
     cMode = "standalone"
     if len(cUpstreamTarget) > 0 { cMode = "proxy" }
+    cObsOut = "false"
+    if oApp.bObserveOnly { cObsOut = "true" }
     oServer.response().setStatus(200)
-    oServer.setContent('{"status":"ok","mode":"' + cMode + '","upstream_target":"' + escSJson(cUpstreamTarget) + '"}', "application/json")
+    oServer.setContent('{"status":"ok","mode":"' + cMode + '","upstream_target":"' + escSJson(cUpstreamTarget) + '","observe_only":' + cObsOut + '}', "application/json")
 }
 
 func handleRemoveGate() {
@@ -451,7 +511,11 @@ func handleAuthorizedAssess() {
             ',"requests_sent":' + oRes[:requests_sent] +
             ',"proven_count":' + oRes[:proven_count] +
             ',"shielded_count":' + oRes[:shielded_count] +
-            ',"report_html":"' + escSJson(oRes[:report_html]) +
+            ',"ai_provider":"' + escSJson(oRes[:ai_provider]) +
+            '","ai_model":"' + escSJson(oRes[:ai_model]) +
+            '","ai_rounds":' + oRes[:ai_rounds] +
+            ',"ai_reason":"' + escSJson(oRes[:ai_reason]) +
+            '","report_html":"' + escSJson(oRes[:report_html]) +
             '","report_md":"' + escSJson(oRes[:report_md]) +
             '","sarif_path":"' + escSJson(oRes[:sarif_path]) + '"}'
     oServer.response().setStatus(200)
@@ -478,8 +542,53 @@ func handleReportDownload() {
         oServer.setContent('{"status":"error","message":"Report not generated yet"}', "application/json")
         return
     }
+    setSecurityHeaders()
     oServer.response().setStatus(200)
     oServer.setContent(read(cFile), cCT)
+}
+
+func handleAiConfig() {
+    if not verifyAegisSecret() { return }
+    cBody = trim(oServer.request().body())
+    aReq  = []
+    try { aReq = json_decode(cBody) catch }
+    cFast      = getJsonStr(aReq, "fast_lane", "local_fast")
+    cDeep      = getJsonStr(aReq, "deep_lane", "local_fast")
+    bExtOptIn  = (getJsonNum(aReq, "external_opt_in", 0) = 1)
+    nMaxRounds = floor(getJsonNum(aReq, "max_rounds", 3))
+    cUrl       = getJsonStr(aReq, "base_url", "")
+    cModel     = getJsonStr(aReq, "model", "")
+    if nMaxRounds < 1 { nMaxRounds = 1 }
+    if nMaxRounds > 3 { nMaxRounds = 3 }
+    if oApp.oAIProvider != NULL {
+        oApp.oAIProvider.configure(cFast, cDeep, bExtOptIn, nMaxRounds, cUrl, cModel)
+    }
+    cExtMsg = "false"
+    if oApp.oAIProvider != NULL and oApp.oAIProvider.bExternalOptIn { cExtMsg = "true" }
+    cEffUrl = ""
+    cEffMod = ""
+    cKeyLd  = "false"
+    if oApp.oAIProvider != NULL {
+        cEffUrl = oApp.oAIProvider.getEffectiveBaseUrl()
+        cEffMod = oApp.oAIProvider.getEffectiveModel()
+        if oApp.oAIProvider.isKeyLoaded() { cKeyLd = "true" }
+    }
+    oServer.response().setStatus(200)
+    oServer.setContent('{"status":"ok","fast_lane":"' + escSJson(cFast) + '","deep_lane":"' + escSJson(cDeep) + '","base_url":"' + escSJson(cEffUrl) + '","model":"' + escSJson(cEffMod) + '","key_loaded":' + cKeyLd + ',"external_opt_in":' + cExtMsg + ',"max_rounds":' + nMaxRounds + '}', "application/json")
+}
+
+func handleAiTest() {
+    if not verifyAegisSecret() { return }
+    if oApp.oAIProvider = NULL {
+        oServer.response().setStatus(500)
+        oServer.setContent('{"ok":false,"http_status":0,"latency_ms":0,"model":"","error_detail":"AI_PROVIDER_NOT_INITIALIZED"}', "application/json")
+        return
+    }
+    oRes = oApp.oAIProvider.testConnection()
+    cOkStr = "false"
+    if oRes[:ok] { cOkStr = "true" }
+    oServer.response().setStatus(200)
+    oServer.setContent('{"ok":' + cOkStr + ',"http_status":' + oRes[:http_status] + ',"latency_ms":' + oRes[:latency_ms] + ',"model":"' + escSJson(oRes[:model]) + '","error_detail":"' + escSJson(oRes[:error_detail]) + '"}', "application/json")
 }
 
 func handleCopilot() {
@@ -558,6 +667,13 @@ func handleProxyCommon(cMethod, cPayload) {
     }
 
     cIP = oReq.remote_addr()
+    if bTrustProxy and oReq.has_header("X-Forwarded-For") {
+        cXff = trim(oReq.get_header_value("X-Forwarded-For"))
+        if len(cXff) > 0 {
+            aParts = split(cXff, ",")
+            if len(aParts) > 0 and len(trim(aParts[1])) > 0 { cIP = trim(aParts[1]) }
+        }
+    }
     if len(cIP) = 0 { cIP = "127.0.0.1" }
     cUA = ""
     if oReq.has_header("User-Agent") {
@@ -678,6 +794,7 @@ func buildWarRoomHTML() {
            '.banner{padding:14px 18px;border-radius:12px;margin-bottom:16px;font-weight:700;font-size:15px;display:flex;justify-content:space-between;align-items:center;}' +
            '.banner.ok{background:rgba(16,185,129,0.16);border:1px solid rgba(16,185,129,0.4);color:#6ee7b7;}' +
            '.banner.warn{background:rgba(245,158,11,0.16);border:1px solid rgba(245,158,11,0.45);color:#fcd34d;}' +
+           '.banner.obs{background:rgba(59,130,246,0.16);border:1px solid rgba(59,130,246,0.45);color:#93c5fd;}' +
            '.dev-only{display:none;}.sb-foot{margin-top:auto;padding-top:12px;border-top:1px solid var(--border);}' +
            '</style></head><body>' +
            '<div class="sidebar">' +
@@ -698,7 +815,7 @@ func buildWarRoomHTML() {
            '<div><button class="act sec dev-only" id="btnDebugToggle">Debug: OFF</button><button class="act" id="btnRefresh">Refresh</button></div></div>' +
            '<div class="content">' +
            '<div class="view active" id="view-s-home">' +
-           '<div class="banner ok" id="simpleBanner"><span>Status: Protected</span><span id="simpleModeBadge" style="font-size:12px;font-weight:500;">Standalone</span></div>' +
+           '<div class="banner ok" id="simpleBanner"><span id="simpleBannerTxt">Status: Protected</span><span style="display:flex;gap:8px;align-items:center;"><button class="act sec" id="btnObserveToggle">Mode: Active Protection</button><span id="simpleModeBadge" style="font-size:12px;font-weight:500;">Standalone</span></span></div>' +
            '<div class="card"><h2>App to Protect</h2>' +
            '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;">' +
            '<input id="simpleTarget" placeholder="127.0.0.1:3000" style="width:240px"/>' +
@@ -784,6 +901,19 @@ func buildWarRoomHTML() {
            '<button class="act" id="btnRunAssess">Run Authorized Assessment</button></div>' +
            '<div style="margin-bottom:6px;"><button class="act chip" id="btnRepHtml">Export HTML</button><button class="act chip" id="btnRepMd">Export MD</button><button class="act chip" id="btnRepSarif">Export SARIF</button><button class="act chip" id="btnRepJson">Export JSON</button></div>' +
            '<pre id="assessOut">Configure explicit scope &amp; authorization before scanning non-loopback targets.</pre></div>' +
+           '<div class="card"><h2>AI Brain Routing (1 Provider + 2 Lanes, Privacy-Masked)</h2>' +
+           '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">' +
+           'Fast Lane: <select id="asFastLane"><option value="local_fast">Local 0.5B (CPU)</option><option value="off">Deterministic Off (&lt;2ms)</option></select>' +
+           'Deep Lane: <select id="asDeepLane"><option value="local_fast">Local 0.5B</option><option value="local_deep">Local 3B/1.5B</option><option value="local_openai">Local OpenAI (Ollama/vLLM)</option><option value="external_openai">External OpenAI (AEGIS_LLM_API_KEY)</option></select>' +
+           'Preset: <select id="asAiPreset"><option value="">Custom</option><option value="openrouter">OpenRouter</option><option value="groq">Groq</option><option value="gemini">Gemini</option><option value="deepseek">DeepSeek</option><option value="ollama">Ollama</option></select>' +
+           'Max Rounds: <select id="asMaxRounds"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option></select></div>' +
+           '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">' +
+           '<input id="asAiBaseUrl" placeholder="Base URL (e.g. https://openrouter.ai/api/v1)" style="width:290px"/>' +
+           '<input id="asAiModel" placeholder="Model (e.g. openai/gpt-4o-mini)" style="width:210px"/>' +
+           '<label style="font-size:12px;display:flex;align-items:center;gap:4px;"><input type="checkbox" id="asExtOptIn"/> Allow Masked External AI (Opt-In)</label>' +
+           '<button class="act sec" id="btnSaveAiCfg">Save AI Config</button>' +
+           '<button class="act" id="btnTestAiCfg">Test AI Connection</button></div>' +
+           '<div id="aiCfgOut" style="font-size:12px;color:var(--muted);">External AI is OFF by default. API keys are read strictly from AEGIS_LLM_API_KEY env var.</div></div>' +
            '<div class="card"><h2>Scan Target IP ([M1] Active Discovery)</h2>' +
            '<input id="scanIp" value="127.0.0.1" placeholder="Target IP (e.g. 127.0.0.1)" style="width:220px"/> ' +
            '<button class="act sec" id="btnScanIp">Scan IP</button><pre id="scanOut">Enter a local or LAN IP to probe common ports and update [M1] &amp; ImmunityTickets.</pre></div>' +
@@ -815,7 +945,7 @@ func buildWarRoomHTML() {
            'document.getElementById("btnDevMode").onclick=()=>applyModeUI(!isDevMode);' +
            'document.querySelectorAll(".navbtn[data-view]").forEach(b=>{b.onclick=()=>switchView(b.dataset.view);});' +
            'document.querySelectorAll("[data-flt]").forEach(b=>{b.onclick=()=>{curFilter=b.dataset.flt;if(lastData)renderLogs(lastData);};});' +
-           'function renderSimple(d){const b=document.getElementById("simpleBanner");const openRisks=(d.tickets||[]).length;b.className=openRisks>0?"banner warn":"banner ok";b.firstChild.textContent=openRisks>0?`Status: Action Needed (${openRisks} risk(s) found)`:"Status: Protected";document.getElementById("simpleModeBadge").textContent=d.upstream_target?`Protecting ${d.upstream_target}`:"Standalone Mode";const inp=document.getElementById("simpleTarget");if(document.activeElement!==inp&&!inp.value&&d.upstream_target)inp.value=d.upstream_target;document.getElementById("sKpiTarget").textContent=d.upstream_target||"Standalone";document.getElementById("sKpiStopped").textContent=(d.trapped_count||0)+(d.applied_gates_count||0);document.getElementById("sKpiRisks").textContent=openRisks;const pp=document.getElementById("portPills");clr(pp);(d.discovered_ports||[]).forEach(pt=>{const btn=document.createElement("button");btn.className="act chip";btn.textContent=pt;btn.onclick=()=>{inp.value=pt;};pp.appendChild(btn);});const sr=document.getElementById("simpleRisks");clr(sr);(d.tickets||[]).forEach(t=>{const li=document.createElement("li");li.style.marginBottom="8px";const sp=document.createElement("span");sp.textContent=(t.plain_summary||t.missing_gate)+" ";const fx=document.createElement("button");fx.className="act";fx.textContent="Fix Now";fx.onclick=()=>{if(confirm(`Apply protection: ${t.plain_summary||t.missing_gate}?`))runChat(`apply gate ${t.id}`,true);};li.appendChild(sp);li.appendChild(fx);sr.appendChild(li);});if(sr.children.length===0){const li=document.createElement("li");li.textContent="No open risks detected. Your app is protected.";sr.appendChild(li);}const sag=document.getElementById("simpleActiveGates");clr(sag);(d.applied_gates||[]).forEach(g=>{const li=document.createElement("li");li.style.marginBottom="8px";const sp=document.createElement("span");let txt=`${g.gate}: ${g.plain_label||"Active"} `;if(g.gate==="Auth_Middleware_Gate")txt+="(Requires Authorization/Cookie on sensitive APIs; disable if your local app has no login yet) ";sp.textContent=txt;const db=document.createElement("button");db.className="act warn";db.textContent="Disable";db.onclick=async()=>{await api("/_aegis/gates/remove","POST",{gate:g.gate});refresh(true);};li.appendChild(sp);li.appendChild(db);sag.appendChild(li);});if(sag.children.length===0){const li=document.createElement("li");li.textContent="No active custom gates yet.";sag.appendChild(li);}const sab=document.getElementById("simpleActBody");clr(sab);(d.event_logs||[]).slice(-20).reverse().forEach(ev=>{const tr=document.createElement("tr");const isTrusted=ev.trusted||ev.action==="ALLOWED_BY_ADMIN";const actTxt=isTrusted?"Allowed (Trusted)":(ev.is_shadow?"Trapped in Honeypot":(ev.zone==="RED"?"Blocked":"Allowed"));const what=ev.brief||`${ev.endpoint} (${ev.zone})`;[Number(ev.total_ms).toFixed(1)+"ms",ev.session_id,what,actTxt].forEach(v=>{const td=document.createElement("td");td.textContent=v;tr.appendChild(td);});const tdBtn=document.createElement("td");if(!isTrusted&&(ev.is_shadow||ev.zone==="ORANGE"||ev.zone==="RED")){const bfp=document.createElement("button");bfp.className="act sec";bfp.textContent="Trust User (False Alarm)";bfp.onclick=()=>runChat(`false-positive ${ev.session_id}`,false);tdBtn.appendChild(bfp);}tr.appendChild(tdBtn);sab.appendChild(tr);});}' +
+           'function renderSimple(d){const b=document.getElementById("simpleBanner");const bt=document.getElementById("simpleBannerTxt");const ob=document.getElementById("btnObserveToggle");const openRisks=(d.tickets||[]).length;if(d.observe_only){b.className="banner obs";bt.textContent="Observe-Only Mode (Safe Monitor) — Logging WOULD_BLOCK / WOULD_TRAP without blocking live traffic";ob.textContent="Mode: Observe Only (Safe Monitor)";}else{b.className=openRisks>0?"banner warn":"banner ok";bt.textContent=openRisks>0?`Status: Action Needed (${openRisks} risk(s) found)`:"Status: Protected";ob.textContent="Mode: Active Protection";}document.getElementById("simpleModeBadge").textContent=d.upstream_target?`Protecting ${d.upstream_target}`:"Standalone Mode";const inp=document.getElementById("simpleTarget");if(document.activeElement!==inp&&!inp.value&&d.upstream_target)inp.value=d.upstream_target;document.getElementById("sKpiTarget").textContent=d.upstream_target||"Standalone";document.getElementById("sKpiStopped").textContent=(d.trapped_count||0)+(d.applied_gates_count||0);document.getElementById("sKpiRisks").textContent=openRisks;const pp=document.getElementById("portPills");clr(pp);(d.discovered_ports||[]).forEach(pt=>{const btn=document.createElement("button");btn.className="act chip";btn.textContent=pt;btn.onclick=()=>{inp.value=pt;};pp.appendChild(btn);});const sr=document.getElementById("simpleRisks");clr(sr);(d.tickets||[]).forEach(t=>{const li=document.createElement("li");li.style.marginBottom="8px";const sp=document.createElement("span");sp.textContent=(t.plain_summary||t.missing_gate)+" ";const fx=document.createElement("button");fx.className="act";fx.textContent="Fix Now";fx.onclick=()=>{if(confirm(`Apply protection: ${t.plain_summary||t.missing_gate}?`))runChat(`apply gate ${t.id}`,true);};li.appendChild(sp);li.appendChild(fx);sr.appendChild(li);});if(sr.children.length===0){const li=document.createElement("li");li.textContent="No open risks detected. Your app is protected.";sr.appendChild(li);}const sag=document.getElementById("simpleActiveGates");clr(sag);(d.applied_gates||[]).forEach(g=>{const li=document.createElement("li");li.style.marginBottom="8px";const sp=document.createElement("span");let txt=`${g.gate}: ${g.plain_label||"Active"} `;if(g.gate==="Auth_Middleware_Gate")txt+="(Requires Authorization/Cookie on sensitive APIs; disable if your local app has no login yet) ";sp.textContent=txt;const db=document.createElement("button");db.className="act warn";db.textContent="Disable";db.onclick=async()=>{await api("/_aegis/gates/remove","POST",{gate:g.gate});refresh(true);};li.appendChild(sp);li.appendChild(db);sag.appendChild(li);});if(sag.children.length===0){const li=document.createElement("li");li.textContent="No active custom gates yet.";sag.appendChild(li);}const sab=document.getElementById("simpleActBody");clr(sab);(d.event_logs||[]).slice(-20).reverse().forEach(ev=>{const tr=document.createElement("tr");const isTrusted=ev.trusted||ev.action==="ALLOWED_BY_ADMIN";const actTxt=isTrusted?"Allowed (Trusted)":(ev.action==="WOULD_BLOCK"?"Would Block (Observe)":(ev.action==="WOULD_TRAP"?"Would Trap (Observe)":(ev.is_shadow?"Trapped in Honeypot":(ev.zone==="RED"?"Blocked":"Allowed"))));const what=ev.brief||`${ev.endpoint} (${ev.zone})`;[Number(ev.total_ms).toFixed(1)+"ms",ev.session_id,what,actTxt].forEach(v=>{const td=document.createElement("td");td.textContent=v;tr.appendChild(td);});const tdBtn=document.createElement("td");if(!isTrusted&&(ev.is_shadow||ev.zone==="ORANGE"||ev.zone==="RED")){const bfp=document.createElement("button");bfp.className="act sec";bfp.textContent="Trust User (False Alarm)";bfp.onclick=()=>runChat(`false-positive ${ev.session_id}`,false);tdBtn.appendChild(bfp);}tr.appendChild(tdBtn);sab.appendChild(tr);});}' +
            'function renderLogs(d){const tb=document.getElementById("logBody");clr(tb);(d.event_logs||[]).slice().reverse().forEach(ev=>{if(curFilter==="critical"&&ev.zone!=="ORANGE"&&ev.zone!=="RED")return;if(curFilter==="shadow"&&!ev.is_shadow)return;if(curFilter==="hn"&&!ev.is_hard_negative)return;const tr=document.createElement("tr");const flags=[];if(ev.actor_linked&&ev.actor_id)flags.push(ev.actor_id);if(ev.ood_drift)flags.push("OOD");if(ev.crescendo)flags.push("CRESCENDO");const sessLbl=flags.length?`${ev.session_id} [${flags.join(",")}]`:ev.session_id;[sessLbl,ev.endpoint,`${ev.zone} (${Number(ev.score).toFixed(2)})`,ev.action,`${Number(ev.total_ms).toFixed(2)}ms`,ev.brief||"-"].forEach(v=>{const td=document.createElement("td");td.textContent=v;tr.appendChild(td);});tb.appendChild(tr);});}' +
            'async function refresh(force=false){if(bBusy&&!force)return;try{const d=await api("/_aegis/status");lastData=d;' +
            'if(!devInitApplied){devInitApplied=true;applyModeUI(!!d.dev_mode);}' +
@@ -855,18 +985,23 @@ func buildWarRoomHTML() {
            'document.getElementById("btnDeepAudit").onclick=async()=>{bBusy=true;document.getElementById("hypOut").textContent="Running Deep Proactive Audit...";try{const j=await api("/_aegis/audit?deep=1","POST",{});const lines=(j.tickets||[]).map(t=>`${t.id} [${t.severity}] ${t.weakness_type||t.target} | Hyp: ${t.attack_hypothesis} | Gate: ${t.recommended_gate} | ${j.vaccine_status||"Vaccinated"}`);document.getElementById("hypOut").textContent=lines.length?lines.join("\n"):"Topology hardened (0 open tickets)";}finally{bBusy=false;refresh(true);}};' +
            'document.getElementById("btnRunFuzz").onclick=async()=>{bBusy=true;document.getElementById("hypOut").textContent="Running [M5] Evolutionary Mutator...";try{const j=await api("/_aegis/fuzz","POST",{});document.getElementById("hypOut").textContent=`Evolutionary Fuzz: Tested=${j.tested} | Bypasses Found=${j.bypasses_found} | Auto-Vaccinated=${j.vaccinated}`;}finally{bBusy=false;refresh(true);}};' +
            'document.getElementById("btnPurpleScan").onclick=async()=>{bBusy=true;document.getElementById("hypOut").textContent="Running Proof-Based Purple-Team Scan...";try{const j=await api("/_aegis/purple","POST",{});const lines=(j.findings||[]).map(f=>`[PROVEN] ${f.playbook} (${f.severity}) ${f.endpoint} -> ${f.shield_status} | ${f.evidence}`);document.getElementById("hypOut").textContent=`Crawled=${j.crawled_endpoints} | Requests=${j.requests_sent} | Proven=${j.proven_count} | Shielded=${j.shielded_count} | SARIF=${j.sarif_path}\n`+(lines.length?lines.join("\n"):"No proven vulnerabilities on scoped target.");}finally{bBusy=false;refresh(true);}};' +
-           'document.getElementById("btnRunAssess").onclick=async()=>{bBusy=true;document.getElementById("assessOut").textContent="Running Authorized Assessment...";try{const j=await api("/_aegis/assess","POST",{target:document.getElementById("asTarget").value,scope:document.getElementById("asScope").value,profile:document.getElementById("asProfile").value,authorized:document.getElementById("asAuth").checked?1:0,headless:document.getElementById("asHeadless").checked?1:0,auth_note:document.getElementById("asNote").value,token_a:document.getElementById("asTokA").value,token_b:document.getElementById("asTokB").value,canary_a:document.getElementById("asCanA").value});document.getElementById("assessOut").textContent=j.status==="ok"?`Done: Crawled=${j.crawled_endpoints} | Proven=${j.proven_count} | Shielded=${j.shielded_count} | Reports: ${j.report_html}, ${j.report_md}, ${j.sarif_path}`:"Denied: "+(j.reason||j.message||"Unauthorized");}finally{bBusy=false;refresh(true);}};' +
+           'document.getElementById("btnRunAssess").onclick=async()=>{bBusy=true;document.getElementById("assessOut").textContent="Running Authorized Assessment...";try{const j=await api("/_aegis/assess","POST",{target:document.getElementById("asTarget").value,scope:document.getElementById("asScope").value,profile:document.getElementById("asProfile").value,authorized:document.getElementById("asAuth").checked?1:0,headless:document.getElementById("asHeadless").checked?1:0,auth_note:document.getElementById("asNote").value,token_a:document.getElementById("asTokA").value,token_b:document.getElementById("asTokB").value,canary_a:document.getElementById("asCanA").value});const aiInfo=(j.ai_rounds>0)?`AI: ${j.ai_provider}/${j.ai_model||"default"} (rounds=${j.ai_rounds})`:`AI: skipped (${j.ai_reason||"DETERMINISTIC"})`;document.getElementById("assessOut").textContent=j.status==="ok"?`Done: Crawled=${j.crawled_endpoints} | Proven=${j.proven_count} | Shielded=${j.shielded_count} | ${aiInfo} | Reports: ${j.report_html}, ${j.report_md}, ${j.sarif_path}`:"Denied: "+(j.reason||j.message||"Unauthorized");}finally{bBusy=false;refresh(true);}};' +
            'function openReport(fmt){window.open(`/_aegis/reports/${fmt}?secret=${encodeURIComponent(sec)}`,"_blank");}' +
            'document.getElementById("btnRepHtml").onclick=()=>openReport("html");' +
            'document.getElementById("btnRepMd").onclick=()=>openReport("md");' +
            'document.getElementById("btnRepSarif").onclick=()=>openReport("sarif");' +
            'document.getElementById("btnRepJson").onclick=()=>openReport("json");' +
+           'const aiPresets={openrouter:["external_openai","https://openrouter.ai/api/v1","openai/gpt-4o-mini"],groq:["external_openai","https://api.groq.com/openai/v1","llama-3.3-70b-versatile"],gemini:["external_openai","https://generativelanguage.googleapis.com/v1beta/openai","gemini-2.5-flash"],deepseek:["external_openai","https://api.deepseek.com/v1","deepseek-chat"],ollama:["local_openai","http://127.0.0.1:11434/v1","qwen2.5:1.5b"]};' +
+           'document.getElementById("asAiPreset").onchange=(e)=>{const p=aiPresets[e.target.value];if(p){document.getElementById("asDeepLane").value=p[0];document.getElementById("asAiBaseUrl").value=p[1];document.getElementById("asAiModel").value=p[2];}};' +
+           'document.getElementById("btnSaveAiCfg").onclick=async()=>{const j=await api("/_aegis/ai/config","POST",{fast_lane:document.getElementById("asFastLane").value,deep_lane:document.getElementById("asDeepLane").value,base_url:document.getElementById("asAiBaseUrl").value,model:document.getElementById("asAiModel").value,external_opt_in:document.getElementById("asExtOptIn").checked?1:0,max_rounds:Number(document.getElementById("asMaxRounds").value)});document.getElementById("aiCfgOut").textContent=j.status==="ok"?`Saved: Fast=${j.fast_lane} | Deep=${j.deep_lane} | Model=${j.model} | KeyLoaded=${j.key_loaded} | OptIn=${j.external_opt_in}`:"Failed to save AI config";};' +
+           'document.getElementById("btnTestAiCfg").onclick=async()=>{document.getElementById("aiCfgOut").textContent="Testing AI connection...";const j=await api("/_aegis/ai/test","POST",{});document.getElementById("aiCfgOut").textContent=`Test: ok=${j.ok} | HTTP=${j.http_status} | Latency=${Number(j.latency_ms).toFixed(1)}ms | Model=${j.model} | Detail=${j.error_detail}`;};' +
            'document.getElementById("btnUnattacked").onclick=async()=>{bBusy=true;document.getElementById("hypOut").textContent="Synthesizing Zero-Day hypothesis on Z0_Support_Chat -> AI_Responder -> Z3_Refund_API...";try{const j=await api("/_aegis/simulate","POST",{type:"unattacked_hypothesis"});document.getElementById("hypOut").textContent=j.summary||JSON.stringify(j);}finally{bBusy=false;refresh(true);}};' +
            'async function loadMemory(){const j=await api("/_aegis/memory");const mb=document.getElementById("memBody");clr(mb);(j.episodes||[]).forEach(ep=>{const tr=document.createElement("tr");[ep.id,ep.kind,ep.intent,Number(ep.confidence).toFixed(2),ep.hit_count].forEach(v=>{const td=document.createElement("td");td.textContent=v;tr.appendChild(td);});const tdAct=document.createElement("td");if(!ep.is_hard_negative){const bp=document.createElement("button");bp.className="act sec";bp.textContent="Promote HN";bp.onclick=async()=>{await api("/_aegis/memory/promote","POST",{id:ep.id});loadMemory();refresh(true);};tdAct.appendChild(bp);}const bd=document.createElement("button");bd.className="act warn";bd.textContent="Delete";bd.onclick=async()=>{await api("/_aegis/memory/delete","POST",{id:ep.id});loadMemory();refresh(true);};tdAct.appendChild(bd);tr.appendChild(tdAct);mb.appendChild(tr);});}' +
            'document.getElementById("btnLoadMem").onclick=()=>loadMemory();' +
            'document.getElementById("btnPruneMem").onclick=async()=>{await api("/_aegis/memory/prune","POST",{});loadMemory();refresh(true);};' +
            'document.getElementById("btnDebugToggle").onclick=async()=>{await api("/_aegis/debug","POST",{});refresh(true);};' +
            'document.getElementById("btnStartProtect").onclick=async()=>{const up=document.getElementById("simpleTarget").value.trim();const j=await api("/_aegis/config","POST",{upstream:up});document.getElementById("simpleVerifyMsg").textContent=j.status==="ok"?`Now protecting ${j.upstream_target||"Standalone"}`:"Error: "+(j.message||"invalid");refresh(true);};' +
+           'document.getElementById("btnObserveToggle").onclick=async()=>{const nextObs=!(lastData&&lastData.observe_only);await api("/_aegis/config","POST",{observe_only:nextObs});refresh(true);};' +
            'document.getElementById("btnStopProtect").onclick=async()=>{document.getElementById("simpleTarget").value="";await api("/_aegis/config","POST",{upstream:""});refresh(true);};' +
            'document.getElementById("btnSimpleVerify").onclick=async()=>{bBusy=true;document.getElementById("simpleVerifyMsg").textContent="Verifying your app...";try{if(lastData&&lastData.upstream_target){const j=await api("/_aegis/purple","POST",{});document.getElementById("simpleVerifyMsg").textContent=`Checked ${j.crawled_endpoints} endpoints: ${j.proven_count} proven issue(s), ${j.shielded_count} shielded.`;}else{const j=await api("/_aegis/audit","POST",{});document.getElementById("simpleVerifyMsg").textContent=`Self-audit complete: ${(j.tickets||[]).length} risk(s) checked.`;}}finally{bBusy=false;refresh(true);}};' +
            'async function askSimple(q){if(!q)return;const box=document.getElementById("sChatMsgs");const u=document.createElement("div");u.className="msg user";u.textContent=q;box.appendChild(u);bBusy=true;try{const j=await api("/_aegis/copilot","POST",{command:q,confirm:0});const b=document.createElement("div");b.className="msg bot";b.textContent=j.message;box.appendChild(b);box.scrollTop=box.scrollHeight;}finally{bBusy=false;refresh(true);}}' +

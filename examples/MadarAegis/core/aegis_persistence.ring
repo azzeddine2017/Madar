@@ -22,7 +22,7 @@ class AegisPersistence {
     * Function: saveState
     * Description: Persists M1 edges, M2 episodes, M3 baselines, and M6 applied gates.
     */
-    func saveState(oM1, oM2, oM3, oM6 = NULL) {
+    func saveState(oM1, oM2, oM3, oM6 = NULL, bObserveOnly = false) {
         ensureParentDir(cStatePath)
 
         # Build JSON manually for deterministic, clean serialization
@@ -72,7 +72,9 @@ class AegisPersistence {
                 cJson += '{"target":"' + escJson(oG[:target]) + '","gate":"' + escJson(oG[:gate]) + '"}'
             }
         }
-        cJson += "]" + nl + "}" + nl
+        cObsStr = "false"
+        if bObserveOnly { cObsStr = "true" }
+        cJson += "]," + nl + '  "observe_only": ' + cObsStr + nl + "}" + nl
 
         cTmpPath = cStatePath + ".tmp"
         write(cTmpPath, cJson)
@@ -191,12 +193,14 @@ class AegisPersistence {
             }
         }
 
+        bObs = getFieldBool(aData, "observe_only", false)
         return [
-            :loaded    = true,
-            :edges     = nEdges,
-            :episodes  = nEps,
-            :baselines = nBases,
-            :gates     = nGates
+            :loaded       = true,
+            :observe_only = bObs,
+            :edges        = nEdges,
+            :episodes     = nEps,
+            :baselines    = nBases,
+            :gates        = nGates
         ]
     }
 
@@ -212,7 +216,12 @@ class AegisPersistence {
         }
         if nSlash > 1 {
             cDir = left(cFilePath, nSlash - 1)
-            try { system("mkdir " + '"' + cDir + '"' + " >nul 2>nul") catch }
+            if iswindows() {
+                cWinDir = substr(cDir, "/", "\")
+                try { system('if not exist "' + cWinDir + '" mkdir "' + cWinDir + '" >nul 2>nul') catch }
+            else
+                try { system('mkdir -p "' + cDir + '" >/dev/null 2>&1') catch }
+            }
         }
     }
 

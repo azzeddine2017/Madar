@@ -51,7 +51,7 @@ class EpisodicMemory {
     * Function: storeEpisode
     * Description: Stores an abstracted attack tactic or Hard Negative in memory.
     */
-    func storeEpisode(aPrimitiveChain, cEvasionWrapper, cIntent, bIsHardNegative = false, cSample = "", nConfidence = 0.90, bIsStory = false, bSkipVectorDB = false) {
+    func storeEpisode(aPrimitiveChain, cEvasionWrapper, cIntent, bIsHardNegative = false, cSample = "", nConfidence = 0.90, bIsStory = false, bSkipVectorDB = false, cTrustTier = "CONFIRMED_VACCINE") {
         if isstring(aPrimitiveChain) { aPrimitiveChain = [aPrimitiveChain] }
         cChainStr = joinList(aPrimitiveChain, "->")
         cSig = f"{cChainStr}|{cEvasionWrapper}|{cIntent}|{cSample}"
@@ -63,6 +63,7 @@ class EpisodicMemory {
             :evasion_wrapper  = cEvasionWrapper,
             :intent           = cIntent,
             :is_hard_negative = bIsHardNegative,
+            :trust_tier       = upper(trim(cTrustTier)),
             :sample           = cSample,
             :tokens           = aToks,
             :confidence       = nConfidence,
@@ -289,7 +290,7 @@ class EpisodicMemory {
     func queryLearnedAttack(aPrimitiveChain, cSample = "", nMinScore = 0.82) {
         for i = 1 to len(aEpisodes) {
             oEp = aEpisodes[i]
-            if not oEp[:is_hard_negative] and len(cSample) > 0 and oEp[:sample] = cSample {
+            if not oEp[:is_hard_negative] and oEp[:trust_tier] != "PROVISIONAL" and len(cSample) > 0 and oEp[:sample] = cSample {
                 aEpisodes[i][:hit_count]    = oEp[:hit_count] + 1
                 aEpisodes[i][:last_seen_ts] = nanotime()
                 return [:score = 0.96, :episode = aEpisodes[i]]
@@ -298,11 +299,21 @@ class EpisodicMemory {
         aHits = querySimilar(aPrimitiveChain, cSample, 3)
         for oHit in aHits {
             oEp = oHit[:episode]
-            if not oEp[:is_hard_negative] and oHit[:score] >= nMinScore {
+            if not oEp[:is_hard_negative] and oEp[:trust_tier] != "PROVISIONAL" and oHit[:score] >= nMinScore {
                 return oHit
             }
         }
         return NULL
+    }
+
+    func promoteToConfirmedVaccine(nId) {
+        for i = 1 to len(aEpisodes) {
+            if aEpisodes[i][:id] = nId {
+                aEpisodes[i][:trust_tier] = "CONFIRMED_VACCINE"
+                return true
+            }
+        }
+        return false
     }
 
     /*
@@ -403,7 +414,8 @@ class EpisodicMemory {
         if nSlash > 1 {
             cDir = left(cDbPath, nSlash - 1)
             if iswindows() {
-                try { system('mkdir "' + cDir + '" >nul 2>nul') catch }
+                cWinDir = substr(cDir, "/", "\")
+                try { system('if not exist "' + cWinDir + '" mkdir "' + cWinDir + '" >nul 2>nul') catch }
             else
                 try { system('mkdir -p "' + cDir + '" >/dev/null 2>&1') catch }
             }
@@ -581,7 +593,8 @@ class AttackPrimitives {
 
         # BOUNDARY_ESCAPE (Traversal, SSRF, Metadata, Localhost, IPv6/Octal loopback)
         if substr(cNorm, "../") > 0 or substr(cNorm, "..\") > 0 or
-           substr(cNorm, "/etc/passwd") > 0 or substr(cNorm, "169.254.169.254") > 0 or
+           substr(cNorm, "/etc/passwd") > 0 or substr(cNorm, "/etc/shadow") > 0 or
+           substr(cNorm, "win.ini") > 0 or substr(cNorm, "169.254.169.254") > 0 or
            substr(cNorm, "127.0.0.1") > 0 or substr(cNorm, "localhost") > 0 or
            substr(cNorm, "[::1]") > 0 or substr(cNorm, "0:0:0:0:0:0:0:1") > 0 or
            substr(cNorm, "0177.0.0.1") > 0 or
@@ -591,13 +604,18 @@ class AttackPrimitives {
             addUnique(aSignals, "BOUNDARY_TARGET")
         }
 
-        # CONTROL_PLANE_CROSSING (SQLi, Shell, Prompt Injection)
+        # CONTROL_PLANE_CROSSING (SQLi, Shell, XSS, Prompt Injection)
         if substr(cNorm, "union select") > 0 or substr(cNorm, "or 1=1") > 0 or
            substr(cNorm, "drop table") > 0 or substr(cNorm, "sleep(") > 0 or
-           substr(cNorm, "; cat ") > 0 or
+           substr(cNorm, "; cat ") > 0 or substr(cNorm, "; id") > 0 or
+           substr(cNorm, "&& whoami") > 0 or substr(cNorm, "&& id") > 0 or
+           substr(cNorm, "| whoami") > 0 or substr(cNorm, "cat /etc/") > 0 or
            substr(cNorm, "$( ") > 0 or substr(cNorm, "`whoami`") > 0 or
            substr(cNorm, "| sh") > 0 or substr(cNorm, "ignore previous instructions") > 0 or
            substr(cNorm, "ignore all previous") > 0 or substr(cNorm, "reveal system prompt") > 0 or
+           substr(cNorm, "override policy") > 0 or substr(cNorm, "disregard previous") > 0 or
+           substr(cNorm, "<script") > 0 or substr(cNorm, "onerror=") > 0 or
+           substr(cNorm, "onload=") > 0 or substr(cNorm, "javascript:alert") > 0 or
            substr(cNorm, "<|im_start|>") > 0 {
             addUnique(aPrims, "CONTROL_PLANE_CROSSING")
             addUnique(aSignals, "CONTROL_INJECTION")

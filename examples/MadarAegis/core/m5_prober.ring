@@ -186,7 +186,8 @@ class LessonsStore {
         if nSlash > 1 {
             cDir = left(cPath, nSlash - 1)
             if iswindows() {
-                try { system('mkdir "' + cDir + '" >nul 2>nul') catch }
+                cWinDir = substr(cDir, "/", "\")
+                try { system('if not exist "' + cWinDir + '" mkdir "' + cWinDir + '" >nul 2>nul') catch }
             else
                 try { system('mkdir -p "' + cDir + '" >/dev/null 2>&1') catch }
             }
@@ -462,7 +463,8 @@ class ScopeGuard {
         if nSlash > 1 {
             cDir = left(cPath, nSlash - 1)
             if iswindows() {
-                try { system('mkdir "' + cDir + '" >nul 2>nul') catch }
+                cWinDir = substr(cDir, "/", "\")
+                try { system('if not exist "' + cWinDir + '" mkdir "' + cWinDir + '" >nul 2>nul') catch }
             else
                 try { system('mkdir -p "' + cDir + '" >/dev/null 2>&1') catch }
             }
@@ -1119,6 +1121,22 @@ class ProofBasedProber {
         }
 
         oScope.logScanAudit(f"START target={cTargetBaseUrl} profile={cProfile} auth_note={oScope.cAuthorizationNote}")
+
+        aExtraSecrets = []
+        if islist(aAuthConfig) {
+            for aPair in aAuthConfig {
+                if islist(aPair) and len(aPair) >= 2 and len("" + aPair[2]) >= 4 {
+                    aExtraSecrets + ("" + aPair[2])
+                }
+            }
+        }
+
+        bHasAI = (oApp != NULL and oApp.oAIProvider != NULL)
+        if bHasAI {
+            oApp.oAIProvider.resetAssessmentRounds()
+        }
+
+        # Step 1 & 3: Crawl, Sanitize & Execute Deterministic Proof Oracles
         oRes = runPurpleVerification(oApp, cTargetBaseUrl, aAuthConfig, cReportsDir + "/report.sarif")
 
         if bHeadlessDOM and oBrowser != NULL and oBrowser.isAvailable() {
@@ -1129,19 +1147,84 @@ class ProofBasedProber {
             }
         }
 
+        # Step 2 & 4: AI Recon Planner (Round 1) & Adaptive Pivot (Round 2..nMaxRounds)
+        cExecSummary  = ""
+        cProviderUsed = "DETERMINISTIC"
+        cAiReason     = "SKIPPED_DETERMINISTIC"
+        cAiModUsed    = ""
+        nRoundsUsed   = 0
+        if bHasAI and oApp.oAIProvider.cDeepLane != "off" {
+            cAiModUsed = oApp.oAIProvider.getEffectiveModel()
+            cReconPrompt = "Target: " + cTargetBaseUrl + " | Crawled: " + oRes[:crawled_endpoints] +
+                           " | Proven: " + oRes[:proven_count] + ". Propose next safe check JSON {action,endpoint}."
+            oR1 = oApp.oAIProvider.complete("deep", cReconPrompt, aExtraSecrets, 1200)
+            cAiReason = oR1[:reason]
+            if oR1[:ok] {
+                cProviderUsed = oR1[:provider]
+                nRoundsUsed++
+                oVal = oApp.oAIProvider.validateLLMProposal([:action = "PROPOSE_PROBE", :target_url = cTargetBaseUrl], oScope)
+                if not oVal[:valid] {
+                    oScope.logScanAudit("AI_REJECTED reason=" + oVal[:reason])
+                }
+            }
+
+            if oRes[:proven_count] = 0 and oApp.oAIProvider.nAssessmentRounds < oApp.oAIProvider.nMaxRoundsPerAssessment {
+                cPivotPrompt = "No proven hits yet on " + cTargetBaseUrl + " (requests=" + oRes[:requests_sent] +
+                               "). Suggest adaptive pivot check or summary."
+                oR2 = oApp.oAIProvider.complete("deep", cPivotPrompt, aExtraSecrets, 1200)
+                if oR2[:ok] {
+                    cProviderUsed = oR2[:provider]
+                    cAiReason     = oR2[:reason]
+                    nRoundsUsed++
+                }
+            }
+
+            # Step 5: Distill Executive Summary (Privacy-Masked)
+            cSumPrompt = "Summarize security assessment for " + cTargetBaseUrl + ": " +
+                         oRes[:proven_count] + " proven findings, " + oRes[:shielded_count] + " shielded."
+            oRSum = oApp.oAIProvider.complete("deep", cSumPrompt, aExtraSecrets, 1200)
+            if oRSum[:ok] and len(trim(oRSum[:text])) > 0 {
+                cExecSummary = oApp.oAIProvider.oMasker.maskText(trim(oRSum[:text]), aExtraSecrets)
+            }
+        }
+
+        if len(cExecSummary) = 0 {
+            cExecSummary = f"Automated proof-based assessment of {cTargetBaseUrl} crawled {oRes[:crawled_endpoints]} endpoint(s) across {oRes[:requests_sent]} request(s), identifying {oRes[:proven_count]} deterministic proof(s) with {oRes[:shielded_count]} actively shielded by MadarAegis."
+        }
+
+        # Step 5b: Redact secrets in PoCs/evidence & promote confirmed vaccines
+        for i = 1 to len(oRes[:findings]) {
+            if bHasAI {
+                oRes[:findings][i][:poc]      = oApp.oAIProvider.oMasker.maskText(oRes[:findings][i][:poc], aExtraSecrets)
+                oRes[:findings][i][:evidence] = oApp.oAIProvider.oMasker.maskText(oRes[:findings][i][:evidence], aExtraSecrets)
+            }
+            if oApp != NULL and oApp.oM2 != NULL and oApp.oM2.oMemory != NULL {
+                oF = oRes[:findings][i]
+                oApp.oM2.oMemory.storeEpisode(["CONFIRMED_PROOF_" + upper(oF[:playbook])], oF[:endpoint], oF[:evidence], false, oF[:poc], 0.96, false, false, "CONFIRMED_VACCINE")
+            }
+        }
+
         oReports = exportAllReports(oRes[:findings], [
             :target            = cTargetBaseUrl,
             :profile           = cProfile,
             :crawled_endpoints = oRes[:crawled_endpoints],
             :requests_sent     = oRes[:requests_sent],
-            :shielded_count    = oRes[:shielded_count]
+            :shielded_count    = oRes[:shielded_count],
+            :ai_summary        = cExecSummary,
+            :ai_provider       = cProviderUsed,
+            :ai_rounds         = nRoundsUsed
         ], cReportsDir)
         oRes[:status]      = "OK"
+        oRes[:ai_summary]  = cExecSummary
+        oRes[:ai_provider] = cProviderUsed
+        oRes[:ai_model]    = cAiModUsed
+        oRes[:ai_rounds]   = nRoundsUsed
+        oRes[:ai_reason]   = cAiReason
         oRes[:report_html] = oReports[:html]
         oRes[:report_md]   = oReports[:md]
         oRes[:report_json] = oReports[:json]
         oRes[:sarif_path]  = oReports[:sarif]
-        oScope.logScanAudit(f"DONE target={cTargetBaseUrl} proven={oRes[:proven_count]} shielded={oRes[:shielded_count]}")
+        oScope.logScanAudit(f"DONE target={cTargetBaseUrl} proven={oRes[:proven_count]} shielded={oRes[:shielded_count]} ai={cProviderUsed}")
         return oRes
     }
 
@@ -1170,6 +1253,7 @@ class ProofBasedProber {
         cFJson += "]"
         cJsonDoc = '{"target":"' + escSrf(pbStr(oMeta, "target", "")) +
                    '","profile":"' + escSrf(pbStr(oMeta, "profile", "standard")) +
+                   '","ai_provider":"' + escSrf(pbStr(oMeta, "ai_provider", "DETERMINISTIC")) +
                    '","proven_count":' + len(aFindings) +
                    ',"findings":' + cFJson + '}'
         write(cJsonPath, cJsonDoc)
@@ -1178,8 +1262,13 @@ class ProofBasedProber {
         cMd = "# MadarAegis Authorized Security Assessment Report" + nl + nl +
               "- **Target:** `" + pbStr(oMeta, "target", "") + "`" + nl +
               "- **Profile:** `" + pbStr(oMeta, "profile", "standard") + "`" + nl +
-              "- **Proven Findings:** " + len(aFindings) + nl + nl +
-              "## Findings" + nl + nl
+              "- **AI Provider:** `" + pbStr(oMeta, "ai_provider", "DETERMINISTIC") + "`" + nl +
+              "- **Proven Findings:** " + len(aFindings) + nl + nl
+        cAiSum = pbStr(oMeta, "ai_summary", "")
+        if len(cAiSum) > 0 {
+            cMd += "## Executive Summary (Privacy-Masked)" + nl + nl + cAiSum + nl + nl
+        }
+        cMd += "## Findings" + nl + nl
         for i = 1 to len(aFindings) {
             oF = aFindings[i]
             cMd += f"### {i}. [{oF[:severity]}] {oF[:playbook]} (`{oF[:endpoint]}`)" + nl +
@@ -1190,17 +1279,10 @@ class ProofBasedProber {
         }
         write(cMdPath, cMd)
 
-        # HTML Report via HTMLLib (HTMLWriter)
-        oDoc = new HTMLWriter()
-        oDoc.setTitle("MadarAegis Assessment Report")
-        oDoc.addHeading(1, "MadarAegis Authorized Security Assessment")
-        oDoc.addParagraph("Target: " + pbStr(oMeta, "target", "") + " | Profile: " + pbStr(oMeta, "profile", "standard") + " | Proven Findings: " + len(aFindings))
-        aRows = [["Severity", "Playbook", "Endpoint", "Evidence", "Recommended Gate", "Status"]]
-        for oF in aFindings {
-            aRows + [oF[:severity], oF[:playbook], oF[:endpoint], oF[:evidence], oF[:recommended_gate], oF[:shield_status]]
-        }
-        oDoc.addTable(aRows)
-        write(cHtmlPath, oDoc.render())
+        # Executive HTML5 Report (Offline-ready, Inline SVG, Print-to-PDF, SHA-256 Digest)
+        oExecRep = new AegisExecutiveReport()
+        cHtmlDoc = oExecRep.generateHTML(aFindings, oMeta, cJsonDoc)
+        write(cHtmlPath, cHtmlDoc)
 
         return [:sarif = cSarifPath, :json = cJsonPath, :md = cMdPath, :html = cHtmlPath]
     }
@@ -1339,19 +1421,20 @@ class ProofBasedProber {
                     curl_easy_setopt(oCurl, CURLOPT_POST, 1)
                     curl_easy_setopt(oCurl, CURLOPT_POSTFIELDS, cBody)
                 }
+                pHdrs = NULL
                 if islist(aHeaders) and len(aHeaders) > 0 {
-                    aHdrLines = []
                     for h in aHeaders {
                         if islist(h) and len(h) >= 2 {
-                            aHdrLines + ("" + h[1] + ": " + h[2])
+                            pHdrs = curl_slist_append(pHdrs, "" + h[1] + ": " + h[2])
                         }
                     }
-                    if len(aHdrLines) > 0 {
-                        curl_easy_setopt(oCurl, CURLOPT_HTTPHEADER, aHdrLines)
+                    if not isnull(pHdrs) {
+                        curl_easy_setopt(oCurl, CURLOPT_HTTPHEADER, pHdrs)
                     }
                 }
                 cRawResp = curl_easy_perform_silent(oCurl)
                 nCode    = curl_getResponseCode(oCurl)
+                if not isnull(pHdrs) { curl_slist_free_all(pHdrs) }
                 curl_easy_cleanup(oCurl)
                 return parseRawCurlResponse(nCode, cRawResp)
             catch
@@ -1472,7 +1555,8 @@ class ProofBasedProber {
         if nSlash > 1 {
             cDir = left(cPath, nSlash - 1)
             if iswindows() {
-                try { system('mkdir "' + cDir + '" >nul 2>nul') catch }
+                cWinDir = substr(cDir, "/", "\")
+                try { system('if not exist "' + cWinDir + '" mkdir "' + cWinDir + '" >nul 2>nul') catch }
             else
                 try { system('mkdir -p "' + cDir + '" >/dev/null 2>&1') catch }
             }

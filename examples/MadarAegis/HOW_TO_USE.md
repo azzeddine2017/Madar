@@ -130,7 +130,9 @@ cd examples\MadarAegis
    - **Scan Target IP:** يفحص المنافذ المفتوحة على أي IP محلي (مثل `127.0.0.1`) ويحدّث خريطة `[M1]`.
    - **What-If Simulator:** يحاكي إضافة رابط جديد بين عقدتين لمعرفة هل ينشئ `Lethal Trifecta` قبل تطبيقه.
    - **Memory & Hard Negatives:** عرض الحالات المخزنة مع أزرار **Promote HN**، **Delete**، و**Prune Decayed**.
-
+   - **AI Brain Routing (1 Provider + 2 Lanes):** ضبط مسار `Fast Lane` و`Deep Lane`، وتفعيل `Allow Masked External AI (Opt-In)` عبر متغير البيئة `AEGIS_LLM_API_KEY` مع تطبيق `AegisHtmlSanitizer` و`AegisPrivacyMasker` و`SchemaSkeletonizer` تلقائياً، وتصدير تقرير `report.html` التنفيذي الجاهز للطباعة (`SHA-256` + SVG).
+   - **Simple Guardian Mode:** واجهة هادئة من 3 تبويبات فقط (**Protection**, **Activity &  Threats**, **Assistant**) تتيح تشغيل وضع **Observe Only (Safe Monitor)** لمراقبة التطبيق الحي (`WOULD_BLOCK` / `WOULD_TRAP`) قبل تفعيل الحظر الفعلي.
+   - **Developer Mode:** مفتاح التبديل في أسفل الشريط الجانبي يفتح جميع الشاشات الهندسية الست.
 5. **Copilot Chat (مساعد المسؤول بالعربية والإنجليزية):**
    - اسأل مباشرة: `ماذا فعلت الجلسة S_LAB_ATK؟` أو `campaigns` أو `inspect node fetch_url` أو `apply gate IMM-1`.
 

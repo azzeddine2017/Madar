@@ -26,6 +26,7 @@ class CanaryRegistry {
             :session_id = cSessionId,
             :label      = cLabel
         ]
+        if len(aCanaries) > 512 { del(aCanaries, 1) }
         return cToken
     }
 
