@@ -838,7 +838,7 @@ class ProofBasedProber {
             elseif cPbId = "cookies_headers"
                 aCHs = proveCookiesAndHeaders(cBaseUrl, oSurfaceEp[:path], oPb)
                 for oCH in aCHs { aProven + oCH }
-            elseif cPbId = "dom_xss" and oBrowser != NULL and oBrowser.isAvailable()
+            elseif cPbId = "dom_xss" and oBrowser != NULL and oBrowser.isAvailable() and (oTransport = NULL or oBrowser.oMockRunner != NULL)
                 oF = oBrowser.probeDOMXSS(cBaseUrl, oSurfaceEp[:path], cParam, self)
                 if oF != NULL { aProven + oF }
             }

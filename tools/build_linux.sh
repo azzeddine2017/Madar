@@ -74,6 +74,14 @@ if [ -d "$MADAR_ROOT/extensions/ringhttplib" ]; then
     fi
 fi
 
+if [ -d "$MADAR_ROOT/extensions/ringopenssl" ]; then
+    echo "  - Building ringopenssl..."
+    (cd "$MADAR_ROOT/extensions/ringopenssl" && bash buildgcc.sh || true)
+    if [ -f "$MADAR_ROOT/lib/libring_openssl.so" ]; then
+        cp -f "$MADAR_ROOT/lib/libring_openssl.so" "$MADAR_ROOT/bin/libring_openssl.so" 2>/dev/null || true
+    fi
+fi
+
 # 2.x Build RingPM C/C++ packages (simplejson & proc for Ring_MCP_SDK)
 if command -v cmake >/dev/null 2>&1; then
     if [ -f "$MADAR_ROOT/tools/ringpm/packages/simplejson/CMakeLists.txt" ]; then
@@ -118,6 +126,10 @@ if [ -f "$MADAR_ROOT/bin/ring" ]; then
     if [ -f "$MADAR_ROOT/lib/libringregex.so" ]; then
         echo "  [OK] Verifying RingRegex execution:"
         "$MADAR_ROOT/bin/ring" -e 'load "ringregex.ring" oRx = new RegEx("madar", 0) see "  => RingRegex OK: " + oRx.match("Madar") + nl' || true
+    fi
+    if [ -f "$MADAR_ROOT/lib/libring_openssl.so" ]; then
+        echo "  [OK] Verifying RingOpenSSL execution:"
+        "$MADAR_ROOT/bin/ring" -e 'load "openssllib.ring" see "  => RingOpenSSL SHA256 OK: " + len(sha256("madar")) + nl' || true
     fi
 else
     echo "  [ERROR] bin/ring was not created!"

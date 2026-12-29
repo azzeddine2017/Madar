@@ -25,6 +25,7 @@ jobs:
             ocl-icd-opencl-dev \
             curl \
             libcurl4-openssl-dev \
+            libssl-dev \
             poppler-utils \
             libpcre2-dev
 

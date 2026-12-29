@@ -59,9 +59,13 @@ class HeadlessBrowserOracle {
         if len(cBrowserBin) = 0 {
             return [:ok = false, :dom = "", :error = "NO_HEADLESS_BROWSER_INSTALLED"]
         }
-        cTmpOut = "data/tmp_aegis_dom_" + clock() + ".html"
-        cCmd = '"' + cBrowserBin + '" --headless=new --disable-gpu --no-sandbox --virtual-time-budget=4000 --dump-dom "' + cUrl + '" > "' + cTmpOut + '" 2>nul'
-        if not iswindows() {
+        if iswindows() {
+            try { system('if not exist "data" mkdir "data" >nul 2>nul') catch }
+            cTmpOut = "data\tmp_aegis_dom_" + floor(clock()) + ".html"
+            cCmd = '"' + cBrowserBin + '" --headless=new --disable-gpu --no-sandbox --virtual-time-budget=4000 --dump-dom "' + cUrl + '" > "' + cTmpOut + '" 2>nul'
+        else
+            try { system('mkdir -p "data" >/dev/null 2>&1') catch }
+            cTmpOut = "data/tmp_aegis_dom_" + floor(clock()) + ".html"
             cCmd = '"' + cBrowserBin + '" --headless=new --disable-gpu --no-sandbox --virtual-time-budget=4000 --dump-dom "' + cUrl + '" > "' + cTmpOut + '" 2>/dev/null'
         }
         try {
